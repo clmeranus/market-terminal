@@ -268,12 +268,12 @@ PAGE = {"rev": "is", "gp": "is", "op": "is", "ni": "is", "eps": "is", "ocf": "cf
 
 
 def column(rows, end, months):
-    """[(label, value)] for the column nearest a date, for a period of about that many months (0: a balance)."""
+    """[(label, value, row number)] for the column nearest a date, for a period of about that many months (0: a balance)."""
     keys = {k for _, v in rows for k in v if c.near(k[0], end, 8) and (abs(k[1] - months) <= (1 if months > 3 else 0) or (months and not k[1]))}
     if not keys:
         return []
     k = min(keys, key=lambda k: (abs((c.day(k[0]) - c.day(end)).days), not k[1]))
-    return [(lab, v[k]) for lab, v in rows if k in v]
+    return [(lab, v[k], i) for i, (lab, v) in enumerate(rows) if k in v]
 
 
 def same(a, b, unit):
@@ -285,16 +285,16 @@ def judge(key, shown, col, unit):
     if shown is None or not col:
         return "none", None
     if key == "eps":
-        lab = [v for n, v in col if LABEL["eps"].search(n) and abs(v) < 1e5]
+        lab = [v for n, v, _ in col if LABEL["eps"].search(n) and abs(v) < 1e5]
         return ("none", None) if not lab else ("ok", shown) if any(abs(v - shown) < 0.0051 for v in lab) else ("off", lab[-1])
-    lab = [v for n, v in col if LABEL[key].search(n)]
+    lab = [v for n, v, _ in col if LABEL[key].search(n)]
     if key == "rev" and lab and max(lab) > shown * 1.005 + unit:  # a figure on the statement, but only part of the total
         return "off", max(lab)
-    if any(same(shown, v, unit) for _, v in col):
+    if any(same(shown, v, unit) for _, v, _ in col):
         return "ok", shown
     if key == "rev":  # banks: net interest income plus everything else
-        n = [v for n, v in col if re.search(r"^(total )?net interest income$", n, re.I)]
-        o = [v for n, v in col if re.search(r"^total non-?interest (income|revenues?)|^total (other|fee).*(income|revenues?)$", n, re.I)]
+        n = [v for n, v, _ in col if re.search(r"^(total )?net interest income$", n, re.I)]
+        o = [v for n, v, _ in col if re.search(r"^total non-?interest (income|revenues?)|^total (other|fee).*(income|revenues?)$", n, re.I)]
         if n and o:
             return ("ok", shown) if same(shown, n[0] + o[0], unit * 3) else ("off", n[0] + o[0])
     return ("off", min(lab, key=lambda v: abs(v - shown))) if lab else ("none", None)
@@ -350,8 +350,8 @@ def check(co):
                 rows, unit = Q.get(PAGE[k], ([], 1))
                 months = max((d[1] for _, v in rows for d in v if c.near(d[0], t[0], 8)), default=0)
                 year_ago = (c.day(t[0]) - dt.timedelta(days=364)).isoformat()
-                cur, old = column(rows, t[0], months), dict(column(rows, year_ago, months))
-                est = [(n, y[k] + s * (v - old[n])) for n, v in cur if n in old for s in ((1, -1) if k == "capex" else (1,))]
+                cur, old = column(rows, t[0], months), {i: v for _, v, i in column(rows, year_ago, months)}  # by row: labels repeat
+                est = [(n, y[k] + s * (v - old[i])) for n, v, i in cur if i in old for s in ((1, -1) if k == "capex" else (1,))]
                 if any(same(t[1], e, unit * 3) for _, e in est):
                     ok += 1
                 else:

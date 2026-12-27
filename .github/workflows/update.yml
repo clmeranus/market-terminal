@@ -37,6 +37,11 @@ jobs:
           FORCE: ${{ inputs.force }}
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
         run: python collector/collect.py
+      - name: Check the numbers against other sources
+        continue-on-error: true # a failed check never stops the page from updating
+        env:
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+        run: python collector/health.py
       - name: Keep a copy of the data (one commit, no history)
         run: |
           cd site/data

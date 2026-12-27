@@ -59,6 +59,7 @@ ol.news,ol.menu{list-style:none;margin:3px 0 0;padding:0}ol.news li,ol.menu li{c
 ol.news li:before,ol.menu li:before{content:counter(n) ")";position:absolute;left:0;color:var(--ink2)}
 ol.news a{color:var(--ink);text-decoration:none;font-weight:500;overflow-wrap:anywhere}ol.news a:hover{color:var(--link)}ol.news small{display:block;color:var(--amber);font-size:12px;margin-top:1px}
 ol.menu a{display:block;color:var(--ink);text-decoration:none}ol.menu b{display:inline-block;min-width:52px;color:var(--link)}ol.menu a:hover{color:var(--link)}
+ul.plain{margin:6px 0 0;padding-left:18px;color:var(--ink2);font-size:13px}ul.plain li{margin:3px 0}
 iframe{display:block;width:100%;border:0;margin-top:7px;background:var(--soft)}
 input.f,select{width:100%;height:38px;border:1px solid #6b4a17;background:#241700;color:var(--amber);padding:0 9px;min-width:0}input.f::placeholder{color:#b98a4a}
 label{display:block;font-size:13px;color:var(--ink2)}label>*{margin-top:3px}.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:7px}
