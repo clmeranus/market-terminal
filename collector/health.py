@@ -298,7 +298,7 @@ def judge(key, shown, col, unit):
         return "off", max(lab)
     if key == "ni":  # the total is also printed, but only the owners' share is the company's own profit
         mine = [v for n, v, _ in col if LABEL["ni"].search(n) and re.search(r"attributable to", n, re.I) and not re.search(r"non-?controlling|minority|common|participating|preferred|basic|diluted", n, re.I)]
-        outside = any(abs(v) > unit for n, v, _ in col if re.search(r"non-?controlling|minority", n, re.I))
+        outside = any(abs(v) > unit for n, v, _ in col if re.search(r"non-?controlling|minority", n, re.I) and not re.search("before", n, re.I))
         if not mine and outside:
             mine = [v for n, v, _ in col if LABEL["ni"].search(n) and re.search(r"(attributable|available|applicable) to .*common", n, re.I) and abs(v) > 1e4]
         if mine and not any(same(shown, v, unit) for v in mine) and same(shown, lab[0], unit):

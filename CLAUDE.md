@@ -30,15 +30,23 @@ Rules
 - Country headlines come from GDELT's bulk files (one every 15 minutes, last 7 days kept in `data/news`). Don't switch
   to its search API: it refused 9 of 10 requests from GitHub Actions and is as strict with browsers.
 
+Health test: `collector/health.py` runs after the data jobs and writes `data/health.json` (shown under `TEST`, and as a line on
+each company's pages). Companies are compared with the statements printed in their own 10-K and 10-Q, markets and countries with
+a second official source. A company is checked again only when its figures change. It never changes data or stops an update.
+Raise its `VERSION` after changing how companies are checked. When it flags a company, look at the filing first: if the
+site is wrong, fix the rule in the collector, or name the right label in `PREFER`. Then raise `LOGIC`. If the test is wrong, fix
+the test. Net income must be the owners' share, not the total that includes outside owners.
+
 Preview: fetch the `data` branch into `site/data`, then `python3 -m http.server -d site`.
 
 ## Status on 2026-12-27
 
-Working: all eleven data jobs, S&P 500 financials, embedded TradingView charts, Finnhub key entry.
+Working: all eleven data jobs, the health test, S&P 500 financials, embedded TradingView charts, Finnhub key entry.
 
 Known gaps
 - About 22 companies (Citigroup, Duke Energy, Prologis and others) have nothing recent in the SEC's data feed.
   The page says so. Their filings list is current.
+- APA shows no revenue: its total isn't in the SEC's data under a standard label.
 - HONA, SKYD and VYLR are new companies with little or no annual history.
 - Country headlines match on the headline text alone, so some are off topic, and about 50 small countries have none.
   The page then shows only a Google News link.

@@ -395,7 +395,8 @@ def relabel(gaap, out):
 _CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
 PREFER = {"RSG": {"rev": _CONTRACT}, "HAS": {"rev": _CONTRACT}, "WMB": {"rev": "Revenues"}, "LNG": {"rev": "Revenues"},
           "DVN": {"rev": "Revenues"}, "HIG": {"cash": "Cash"}, "AIG": {"cash": "Cash"},
-          "MA": {"ni": "ProfitLoss"}, "APA": {"rev": "none"}}  # its total isn't tagged, and what can be added up includes gains on sales
+          "MA": {"ni": "ProfitLoss"}, "ETR": {"ni": "NetIncomeLossAvailableToCommonStockholdersBasic"},
+          "APA": {"rev": "none"}}  # its total isn't tagged, and what can be added up includes gains on sales
 
 
 def revenue(gaap, prefer=None):
@@ -476,6 +477,7 @@ def build_company(row, facts, subs):
     for k, v in both(gaap, "ProfitLoss", "NetIncomeLossAttributableToNoncontrollingInterest", -1).items():
         if k not in own and v >= common.get(k, v) - abs(v) * 1e-4 and "ni" not in PREFER.get(row["t"], {}):
             flow["ni"][k] = v
+    flow["ni"].update(spans(gaap, PREFER.get(row["t"], {}).get("ni", "")))
     whole = spans(gaap, "NetCashProvidedByUsedInOperatingActivities")
     full = max((k[1] for k in whole if 350 <= days(k) <= 380), default="")
     part = max((k[1] for k in flow["ocf"] if 350 <= days(k) <= 380), default="-")
