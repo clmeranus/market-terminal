@@ -1,0 +1,1 @@
+# One ticker per line. These US-listed companies are added to the S&P 500 list.
