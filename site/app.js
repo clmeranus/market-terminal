@@ -220,9 +220,9 @@ async function pCommodities(alive, pick) {
 // ---------- Companies ----------
 async function pCompanies(alive) {
   const L = await data('companies'); if (!alive()) return;
-  const secs = [...new Set(L.map(c => c.s))].sort();
+  const secs = [...new Set(L.map(c => c.s))].sort(), none = !L.some(c => ok(c.rev));
   main.className = '';
-  main.innerHTML = `<section><h1>${L.length} US companies</h1><p class="sub">Last 12 months, from SEC filings</p><label for="sct">Sector</label><select id="sct"><option value="">All sectors</option>${secs.map(s => `<option>${esc(s)}</option>`).join('')}</select>${chips('srt', [['rev', 'Largest revenue'], ['ni', 'Most profit'], ['g', 'Fastest growing'], ['nm', 'Highest margin']], 'rev')}<div id="cl"></div></section>`;
+  main.innerHTML = `<section><h1>${L.length} US companies</h1><p class="sub">${none ? 'Financials from SEC filings haven’t loaded yet. Prices, charts and news still work.' : 'Last 12 months, from SEC filings'}</p><label for="sct">Sector</label><select id="sct"><option value="">All sectors</option>${secs.map(s => `<option>${esc(s)}</option>`).join('')}</select>${chips('srt', [['rev', 'Largest revenue'], ['ni', 'Most profit'], ['g', 'Fastest growing'], ['nm', 'Highest margin']], 'rev')}<div id="cl"></div></section>`;
   let k = 'rev', n = 40;
   const go = () => {
     const s = $('#sct').value, r = L.filter(c => !s || c.s === s).sort((a, b) => (b[k] ?? -1e18) - (a[k] ?? -1e18));
@@ -237,8 +237,8 @@ async function pCompany(alive, t) {
   try { c = await data(`company/${encodeURIComponent(t)}`); } catch (e) { if (e.message !== 'missing') throw e; }
   if (!alive()) return;
   if (!c) {
-    const all = await data('tickers').catch(() => []), hit = all.find(a => a[0] === t); if (!alive()) return;
-    main.className = ''; main.innerHTML = `<section><div class="row"><h1>${esc(hit?.[1] || t)}</h1>${star(t)}</div><p class="sub">${esc(t)}. Outside the preloaded list, so financials aren’t stored here.</p><div id="q0"></div>${priceChart(t, hit?.[1] || t)}${hit ? `<div class="wrap"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${+hit[2]}">SEC filings</a></div>` : ''}<p class="src">To preload it, add the ticker to config/extra-tickers.txt in the GitHub repository.</p></section>${sec('News', '<div id="nw"><p class="note">Loading…</p></div>')}`;
+    const [all, pre] = await Promise.all([data('tickers').catch(() => []), data('companies').catch(() => [])]), sp = pre.find(x => x.t === t), hit = all.find(a => a[0] === t) || (sp && [t, sp.n]); if (!alive()) return;
+    main.className = ''; main.innerHTML = `<section><div class="row"><h1>${esc(hit?.[1] || t)}</h1>${star(t)}</div><p class="sub">${esc(t)}${sp ? `, ${esc(sp.i)}. Financials from SEC filings haven’t loaded yet.` : '. Outside the preloaded list, so financials aren’t stored here.'}</p><div id="q0"></div>${priceChart(t, hit?.[1] || t)}${hit?.[2] ? `<div class="wrap"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${+hit[2]}">SEC filings</a></div>` : ''}${sp ? '' : '<p class="src">To preload it, add the ticker to config/extra-tickers.txt in the GitHub repository.</p>'}</section>${sec('News', '<div id="nw"><p class="note">Loading…</p></div>')}`;
     quote(t); coNews(t); return;
   }
   const Y = c.years, B = c.balance || {}, T = c.ttm, val = k => T[k]?.[1] ?? null, L = Y.at(-1) || {};

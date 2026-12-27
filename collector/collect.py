@@ -23,8 +23,10 @@ import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "data"
-# The SEC asks automated tools to identify themselves as "name contact-email"
-UA = "Market Terminal clmeranus@users.noreply.github.com"
+UA = "Market Terminal (https://github.com/clmeranus/market-terminal)"
+# The SEC requires automated tools to identify themselves as "name contact-email".
+# The email is a private repository secret, sent only to the SEC and never printed.
+SEC_EMAIL = os.environ.get("SEC_CONTACT_EMAIL", "").strip()
 NOW = dt.datetime.now(dt.timezone.utc)
 TODAY = NOW.date()
 FORCE = os.environ.get("FORCE", "") == "true"
@@ -34,7 +36,7 @@ def get(url, tries=4, timeout=60, **kw):
     err = None
     for i in range(tries):
         try:
-            r = requests.get(url, headers={"User-Agent": UA}, timeout=timeout, **kw)
+            r = requests.get(url, headers={"User-Agent": f"Market Terminal {SEC_EMAIL}" if SEC_EMAIL and ".sec.gov/" in url else UA}, timeout=timeout, **kw)
             if r.status_code == 404:
                 r.raise_for_status()
             if r.status_code in (403, 429) or r.status_code >= 500:
@@ -446,6 +448,13 @@ def sp500():
 
 def companies():
     members = sp500()
+    have_old = OUT / "companies.json"
+    if not have_old.exists() or not any(c.get("rev") for c in json.loads(have_old.read_text())):
+        # names and sectors first, so search and price pages work without SEC figures
+        save("companies.json", [{"t": m["t"], "n": m["name"], "s": m["sector"], "i": m["industry"], "sp": True,
+                                 "rev": None, "ni": None, "g": None, "nm": None, "end": None} for m in members])
+    if not SEC_EMAIL:
+        raise IOError("no SEC_CONTACT_EMAIL secret, so company financials were skipped")
     have = {r["t"] for r in members}
     SEC.wait()
     try:
