@@ -492,11 +492,16 @@ def build_company(row, facts, subs):
             acc = f["accessionNumber"][i]
             filings.append({"form": form, "date": f["filingDate"][i], "items": f["items"][i],
                             "url": f"https://www.sec.gov/Archives/edgar/data/{int(row['cik'])}/{acc.replace('-', '')}/{f['primaryDocument'][i]}"})
+    # the newest annual and quarterly reports, for the health test and the link on the financials page
+    def newest(form):
+        return next(({"date": f["filingDate"][i], "period": f["reportDate"][i],
+                      "url": f"https://www.sec.gov/Archives/edgar/data/{int(row['cik'])}/{f['accessionNumber'][i].replace('-', '')}/{f['primaryDocument'][i]}"}
+                     for i, x in enumerate(f["form"]) if x == form and f["reportDate"][i]), None)
     return {**row, "fye": subs.get("fiscalYearEnd"), "city": (subs.get("addresses", {}).get("business", {}) or {}).get("city"),
             "state": (subs.get("addresses", {}).get("business", {}) or {}).get("stateOrCountry"),
             "exchange": (subs.get("exchanges") or [None])[0], "years": years, "quarters": qs, "ttm": t,
             "balance": {"end": latest, **bal(latest)} if latest else None,
-            "shares": max(sh)[1] if sh else None, "filings": filings}
+            "shares": max(sh)[1] if sh else None, "filings": filings, "annual": newest("10-K"), "interim": newest("10-Q")}
 
 
 def sp500():
@@ -818,7 +823,7 @@ JOBS = [  # name, function, hours between refreshes
 ]
 
 
-LOGIC = {"companies": 6, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
+LOGIC = {"companies": 7, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
 
 
 def main():

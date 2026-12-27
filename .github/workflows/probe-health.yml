@@ -1,0 +1,35 @@
+name: Probe health (temporary)
+
+on:
+  push:
+    branches: [claude/magical-goldberg-zm0gbf]
+    paths: [.github/workflows/probe-health.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests==2.32.* openpyxl==3.1.*
+      - run: |
+          mkdir -p site/data
+          git fetch -q --depth 1 origin data
+          git archive FETCH_HEAD | tar -x -C site/data
+      - env:
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+        run: |
+          python collector/collect.py companies
+          python collector/health.py
+          python - <<'PY'
+          import json
+          h = json.load(open("site/data/health.json"))["companies"]
+          print("SUM ok", sum(x["ok"] for x in h.values()), "bad", sum(len(x["bad"]) for x in h.values()), "un", sum(x["un"] for x in h.values()), "late", sum(bool(x["late"]) for x in h.values()), "err", sum(bool(x.get("err")) for x in h.values()))
+          for t, x in sorted(h.items()):
+              if x["late"]: print("LATE", t, x["late"])
+              for b in x["bad"]: print("BAD", t, *b, sep=" | ")
+              if x["ok"] < 8 and not x["late"]: print("FEW", t, x["ok"], x["un"], x.get("err"))
+          PY
