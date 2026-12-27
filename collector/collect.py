@@ -377,8 +377,10 @@ def revenue(gaap):
     # no total tagged: rebuild it from two lines that must add up to it
     for k, v in both(gaap, "OperatingIncomeLoss", "CostsAndExpenses").items():
         out.setdefault(k, v)
-    # a year can't be smaller than part of itself: if it is, only a slice was tagged, so show nothing
-    for k in [k for k in out if 350 <= days(k) <= 380]:
+    # The newest year can't be smaller than part of itself: if it is, only a slice was tagged, so show nothing.
+    # Older years can be, properly: they get restated after a business is sold, while their quarters don't.
+    years = [k for k in out if 350 <= days(k) <= 380]
+    for k in [k for k in years if k[1] == max(y[1] for y in years)]:
         if any(p != k and p[0] and k[0] <= p[0] and p[1] <= k[1] and days(p) < 300 and v > out[k] * 1.02 for p, v in list(out.items())):
             del out[k]
     return out
@@ -598,7 +600,7 @@ JOBS = [  # name, function, hours between refreshes
 ]
 
 
-LOGIC = {"companies": 4}  # raise a number after changing how a source is read, to refresh it on the next run
+LOGIC = {"companies": 5}  # raise a number after changing how a source is read, to refresh it on the next run
 
 
 def main():
