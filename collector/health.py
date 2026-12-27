@@ -294,6 +294,8 @@ def judge(key, shown, col, unit):
     if key == "capex":
         col = [(n, -v, i) for n, v, i in col]
     lab = [v for n, v, _ in col if LABEL[key].search(n)]
+    if key == "rev" and any(same(shown, v, unit) for n, v, _ in col if re.search(r"^total (net )?revenues?,? net|^total net revenues?", n, re.I)):
+        return "ok", shown  # after interest expense (Ameriprise prints both)
     if key == "rev" and lab and max(lab) > shown * 1.005 + unit:  # a figure on the statement, but only part of the total
         return "off", max(lab)
     if key == "ni":  # the total is also printed, but only the owners' share is the company's own profit

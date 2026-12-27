@@ -390,12 +390,13 @@ def relabel(gaap, out):
                 del out[q]
 
 
-# Which label holds the total printed in the company's 10-K, where the usual rules pick a figure before internal
+# Which label holds the figure printed in the company's 10-K, where the usual rules pick a figure before internal
 # sales or hedging losses, or include restricted cash. The health test shows when a company needs adding.
 _CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
 PREFER = {"RSG": {"rev": _CONTRACT}, "HAS": {"rev": _CONTRACT}, "WMB": {"rev": "Revenues"}, "LNG": {"rev": "Revenues"},
           "DVN": {"rev": "Revenues"}, "HIG": {"cash": "Cash"}, "AIG": {"cash": "Cash"},
           "MA": {"ni": "ProfitLoss"}, "ETR": {"ni": "NetIncomeLossAvailableToCommonStockholdersBasic"},
+          "IVZ": {"ni": "NetIncomeLossAvailableToCommonStockholdersBasic"},
           "APA": {"rev": "none"}}  # its total isn't tagged, and what can be added up includes gains on sales
 
 
@@ -475,14 +476,16 @@ def build_company(row, facts, subs):
     # where only the parts are tagged: the owners' share of profit, and cash flow including a business being sold
     own, common = spans(gaap, "NetIncomeLoss"), spans(gaap, "NetIncomeLossAvailableToCommonStockholdersBasic")
     for k, v in both(gaap, "ProfitLoss", "NetIncomeLossAttributableToNoncontrollingInterest", -1).items():
-        if k not in own and v >= common.get(k, v) - abs(v) * 1e-4 and "ni" not in PREFER.get(row["t"], {}):
+        if k not in own and v >= common.get(k, v) - abs(v) * 0.005 and "ni" not in PREFER.get(row["t"], {}):
             flow["ni"][k] = v
     flow["ni"].update(spans(gaap, PREFER.get(row["t"], {}).get("ni", "")))
     whole = spans(gaap, "NetCashProvidedByUsedInOperatingActivities")
     full = max((k[1] for k in whole if 350 <= days(k) <= 380), default="")
     part = max((k[1] for k in flow["ocf"] if 350 <= days(k) <= 380), default="-")
     sold = both(gaap, "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "CashProvidedByUsedInOperatingActivitiesDiscontinuedOperations")
-    for k, v in sold.items() if full == part else ():  # only if the years are whole too, so the two match
+    going = spans(gaap, "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations")
+    apart = any(whole.get(k) == going[k] != v for k, v in sold.items())  # General Dynamics leaves it out of the total
+    for k, v in sold.items() if full == part and not apart else ():  # only if the years are whole too, so the two match
         if k not in whole:
             flow["ocf"][k] = v
     flow["rev"] = revenue(gaap, PREFER.get(row["t"], {}).get("rev"))
@@ -528,7 +531,7 @@ def build_company(row, facts, subs):
             acc = f["accessionNumber"][i]
             filings.append({"form": form, "date": f["filingDate"][i], "items": f["items"][i],
                             "url": f"https://www.sec.gov/Archives/edgar/data/{int(row['cik'])}/{acc.replace('-', '')}/{f['primaryDocument'][i]}"})
-    # the newest annual and quarterly reports, for the health test and the link on the financials page
+    # the newest annual and quarterly reports, for the health test
     def newest(form):
         return next(({"date": f["filingDate"][i], "period": f["reportDate"][i],
                       "url": f"https://www.sec.gov/Archives/edgar/data/{int(row['cik'])}/{f['accessionNumber'][i].replace('-', '')}/{f['primaryDocument'][i]}"}
