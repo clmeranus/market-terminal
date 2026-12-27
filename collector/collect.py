@@ -23,8 +23,8 @@ import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "data"
-UA = ("market-terminal/1.0 (personal research project; "
-      "https://github.com/clmeranus/market-terminal; clmeranus@users.noreply.github.com)")
+# The SEC asks automated tools to identify themselves as "name contact-email"
+UA = "Market Terminal clmeranus@users.noreply.github.com"
 NOW = dt.datetime.now(dt.timezone.utc)
 TODAY = NOW.date()
 FORCE = os.environ.get("FORCE", "") == "true"
@@ -447,7 +447,11 @@ def companies():
     members = sp500()
     have = {r["t"] for r in members}
     SEC.wait()
-    allc = {v["ticker"]: v for v in get("https://www.sec.gov/files/company_tickers.json").json().values()}
+    try:
+        allc = {v["ticker"]: v for v in get("https://www.sec.gov/files/company_tickers.json", tries=2).json().values()}
+    except IOError as e:  # only needed for added tickers and the wider name search
+        print("ticker list unavailable:", e)
+        allc = {}
     extra = ROOT / "config" / "extra-tickers.txt"
     for line in extra.read_text().splitlines() if extra.exists() else []:
         t = line.split("#")[0].strip().upper()
@@ -490,7 +494,8 @@ def companies():
         raise IOError(f"{len(bad)} failed: " + "; ".join(bad[:10]))
     done.sort(key=lambda c: -(c["rev"] or 0))
     save("companies.json", done)
-    save("tickers.json", [[t, v["title"], v["cik_str"]] for t, v in allc.items()])
+    if allc:
+        save("tickers.json", [[t, v["title"], v["cik_str"]] for t, v in allc.items()])
     return f"{len(done)} companies" + (f"; missing: {', '.join(bad)}" if bad else "")
 
 
@@ -500,7 +505,6 @@ FEEDS = [
     ("European Central Bank", "https://www.ecb.europa.eu/rss/press.html", "economy"),
     ("Bank of England", "https://www.bankofengland.co.uk/rss/news", "economy"),
     ("US Energy Information Administration", "https://www.eia.gov/rss/todayinenergy.xml", "commodities"),
-    ("USDA", "https://www.usda.gov/rss/latest-releases.xml", "commodities"),
     ("SEC", "https://www.sec.gov/news/pressreleases.rss", "companies"),
     ("Bureau of Economic Analysis", "https://apps.bea.gov/rss/rss.xml", "economy"),
 ]
