@@ -41,7 +41,8 @@ jobs:
                           x = c.get(base + f"R{n}.htm", tries=2).text
                       except Exception as e:
                           print("PAGE", t, n, "failed", str(e)[:80]); continue
-                      rows = [" | ".join(html.unescape(re.sub(r"<[^>]+>", " ", q)).split() and " ".join(html.unescape(re.sub(r"<[^>]+>", " ", q)).split()) for q in re.findall(r"<t[hd].*?</t[hd]>", tr, re.S)) for tr in re.findall(r"<tr.*?</tr>", x, re.S)]
+                      cell = lambda q: " ".join(html.unescape(re.sub(r"<[^>]+>", " ", q)).split())
+                      rows = [" | ".join(cell(q) for q in re.findall(r"<t[hd].*?</t[hd]>", tr, re.S)) for tr in re.findall(r"<tr.*?</tr>", x, re.S)]
                       if re.search("income|operations|earnings", rows[0], re.I) if rows else False:
                           for r in rows[:26]: print("PAGE", t, n, r[:200])
           PY
