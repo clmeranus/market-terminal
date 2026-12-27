@@ -210,7 +210,8 @@ def statement(page):
     trs = re.findall(r"<tr.*?</tr>", t[0], re.S)
     head = [re.findall(r"<th([^>]*)>(.*?)</th>", tr, re.S) for tr in trs[:2]]
     title = text(head[0][0][1]) if head[0] else ""
-    unit = 1e6 if "in Millions" in title else 1e3 if "in Thousands" in title else 1e9 if "in Billions" in title else 1
+    m = re.search(r"\$ in (Thousands|Millions|Billions)", title)  # "shares in Thousands" says nothing about dollars
+    unit = {"Thousands": 1e3, "Millions": 1e6, "Billions": 1e9}[m[1]] if m else 1
     span = lambda attrs: int((re.search(r'colspan="(\d+)"', attrs) or [0, 1])[1])
     durations, dates, pos = [], [], 0
     for attrs, x in head[0][1:]:
@@ -255,7 +256,7 @@ def filing(url):
             for m in [(f[1], n[1])]][:14]
     out = {}
     for kind, yes, no in (("is", r"income|operations|earnings|profit", r"comprehensive"), ("bs", r"balance sheet|financial (condition|position)", r"$^"), ("cf", r"cash flow", r"$^")):
-        fit = [f for n, f in reps if re.search(yes, n, re.I) and not re.search(r"parenthe|equity|details|cover|audit|polic", n, re.I)]
+        fit = [f for n, f in reps if re.search(yes, n, re.I) and not re.search(r"parenthe|equity|details|cover|\baudit(or)?\b|polic", n, re.I)]
         best = [f for n, f in reps if f in fit and not re.search(no, n, re.I)] or fit
         if kind != "is":
             best = [f for n, f in reps if f in best]
@@ -285,7 +286,8 @@ def judge(key, shown, col, unit):
     if shown is None or not col:
         return "none", None
     if key == "eps":
-        lab = [v for n, v, _ in col if LABEL["eps"].search(n) and abs(v) < 1e5]
+        lab = [x for n, v, _ in col if LABEL["eps"].search(n) and not re.search(r"^diluted shares|weighted|average|number of|outstanding|dividend|effect", n, re.I)
+               for x in ([v / unit] if abs(v) >= unit * 0.01 and unit > 1 else [v])]  # labels don't always say "per share"
         return ("none", None) if not lab else ("ok", shown) if any(abs(v - shown) < 0.0051 for v in lab) else ("off", lab[-1])
     lab = [v for n, v, _ in col if LABEL[key].search(n)]
     if key == "rev" and lab and max(lab) > shown * 1.005 + unit:  # a figure on the statement, but only part of the total

@@ -22,34 +22,36 @@ jobs:
       - env:
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
         run: |
-          python collector/collect.py companies
           cat > cap.py <<'PY'
-          import sys, re, json, io, tarfile, base64, pathlib
+          import sys, re, json, io, tarfile, base64
           sys.path.insert(0, "collector")
-          import health as h
-          pages, real = {}, h.sec
-          def sec(url, tries=3):
-              t = real(url, tries)
-              if url.endswith("FilingSummary.xml"): k = t
-              elif re.search(r"/R\d+\.htm$", url):
-                  m = re.search(r'<table class="report".*?</table>', t, re.S); k = m[0] if m else ""
-                  k = re.sub(r' (onclick|href|onmouse\w+)="[^"]*"', "", k)
-              else:
-                  k = "".join(r for r in re.findall(r"<tr.*?</tr>", t, re.S | re.I) if (c := [x for x in (h.text(y) for y in re.findall(r"<td.*?</td>", r, re.S | re.I)) if x]) and any(h.LABEL[z].search(c[0].rstrip(": ")) for z in ("rev", "op", "ni")))
-                  k = re.sub(r' (style|id|class)="[^"]*"', "", k)
-              pages[url] = k
-              return t
-          h.sec = sec
-          comp, n = h.companies({})
+          import collect as c
+          from concurrent.futures import ThreadPoolExecutor
+          keep = {t for v in [*c.FLOW.values(), *c.STOCK.values(), c.REV] for t in v} | {"ProfitLoss", "InterestIncomeExpenseNet", "NoninterestIncome", "CostOfGoodsAndServicesSold", "RevenuesNetOfInterestExpense", "CostsAndExpenses", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "CashAndDueFromBanks", "OperatingExpenses", "MinorityInterest"}
+          more = re.compile("^(Cash|Revenue|Sales|RegulatedO|.*OperatingRevenue|NetIncomeLoss|OtherIncome|OtherSalesRevenue|CostOfRev|CostOfGoods|InterestAndDividendIncomeOp)")
+          skip = re.compile("PerShare|Hedg|Tax(?!)|Segment|Percent|Pro[Ff]orma|Policy")
+          rows = c.sp500()
+          def one(r):
+              ciks = [r["cik"]] + ([c.PREDECESSOR[r["cik"]]] if r["cik"] in c.PREDECESSOR else [])
+              out = {}
+              for k in ciks:
+                  c.SEC.wait()
+                  g = c.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{k}.json", tries=3).json().get("facts", {}).get("us-gaap", {})
+                  out[k] = {t: {"units": {u: [{**({"start": x["start"]} if "start" in x else {}), "end": x["end"], "val": x["val"], "form": x["form"], "filed": x["filed"]} for x in a if x["end"] >= "2019"] for u, a in v["units"].items()}}
+                            for t, v in g.items() if t in keep or (more.search(t) and not skip.search(t))}
+              c.SEC.wait()
+              s = c.get(f"https://data.sec.gov/submissions/CIK{r['cik']}.json", tries=3).json()
+              f = s["filings"]["recent"]
+              idx = [i for i, x in enumerate(f["form"]) if x in ("10-K", "10-Q")][:3]
+              s = {"fiscalYearEnd": s.get("fiscalYearEnd"), "filings": {"recent": {k: [f[k][i] for i in idx] for k in ("form", "accessionNumber", "filingDate", "items", "primaryDocument", "reportDate")}}}
+              return r, out, s
+          with ThreadPoolExecutor(6) as ex: R = list(ex.map(one, rows))
           b = io.BytesIO()
           with tarfile.open(fileobj=b, mode="w:xz") as t:
-              def put(name, s):
-                  s = s.encode(); i = tarfile.TarInfo(name); i.size = len(s); t.addfile(i, io.BytesIO(s))
-              put("pages.json", json.dumps(pages)); put("result.json", json.dumps(comp))
-              for p in pathlib.Path("site/data/company").glob("*.json"):
-                  c = json.loads(p.read_text()); c.pop("filings", None); put("company/" + p.name, json.dumps(c))
+              for r, o, s in R:
+                  d = json.dumps([r, o, s], separators=(",", ":")).encode(); i = tarfile.TarInfo("facts/" + r["t"] + ".json"); i.size = len(d); t.addfile(i, io.BytesIO(d))
           x = base64.b64encode(b.getvalue()).decode()
-          print("PAGES", len(pages), "BYTES", len(x))
+          print("PAGES", len(R), "BYTES", len(x))
           for i in range(0, len(x), 4000): print("B64:" + x[i:i + 4000])
           PY
           python cap.py
