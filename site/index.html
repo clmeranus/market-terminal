@@ -1,1 +1,41 @@
-<!doctype html><title>Market Terminal</title><p>Setting up.
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://finnhub.io https://api.gdeltproject.org; frame-src https://www.tradingview-widget.com https://s.tradingview.com https://www.tradingview.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f3d4c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Terminal">
+<title>Market Terminal</title>
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="#/">Market Terminal</a>
+    <a class="gear" href="#/settings" aria-label="Settings and data status">Settings</a>
+  </div>
+  <div class="find">
+    <input id="q" type="search" placeholder="Company, ticker, country or commodity" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search" aria-controls="hits">
+    <div id="hits" hidden></div>
+  </div>
+</header>
+<main id="main" tabindex="-1"><p class="note">Loading…</p></main>
+<nav aria-label="Main">
+  <a href="#/" data-tab="markets">Markets</a>
+  <a href="#/companies" data-tab="companies">Companies</a>
+  <a href="#/countries" data-tab="countries">Countries</a>
+  <a href="#/watchlist" data-tab="watchlist">Watchlist</a>
+</nav>
+<noscript>This app needs JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

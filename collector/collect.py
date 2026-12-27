@@ -38,7 +38,8 @@ def get(url, tries=4, timeout=60, **kw):
             if r.status_code == 404:
                 r.raise_for_status()
             if r.status_code in (403, 429) or r.status_code >= 500:
-                raise IOError(f"HTTP {r.status_code}")
+                body = re.sub(r"<[^>]+>|\\s+", " ", r.text[:6000])
+                raise IOError(f"HTTP {r.status_code} {' '.join(body.split())[:300]}")
             r.raise_for_status()
             return r
         except requests.HTTPError:
@@ -462,14 +463,16 @@ def companies():
     done, bad, cache, lock = [], [], {}, threading.Lock()
 
     def one(row):
+        if len(bad) >= 12 and len(bad) > len(done):
+            return  # the SEC is refusing us: stop asking
         try:
             with lock:
                 hit = cache.get(row["cik"])
             if not hit:
                 SEC.wait()
-                facts = get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{row['cik']}.json").json()
+                facts = get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{row['cik']}.json", tries=2).json()
                 SEC.wait()
-                subs = get(f"https://data.sec.gov/submissions/CIK{row['cik']}.json").json()
+                subs = get(f"https://data.sec.gov/submissions/CIK{row['cik']}.json", tries=2).json()
                 base = {k: v for k, v in build_company(row, facts, subs).items() if k not in row}
                 hit = {**base, "industry": row["industry"] or subs.get("sicDescription") or ""}
                 with lock:
@@ -486,12 +489,12 @@ def companies():
                          "rev": rev, "ni": ni, "g": g, "nm": round(ni / rev * 100, 1) if rev and ni is not None else None,
                          "end": (t["rev"] or t["ni"] or [None])[0]})
         except Exception as e:
-            bad.append(f"{row['t']} ({type(e).__name__}: {str(e)[:60]})")
+            bad.append(f"{row['t']} ({type(e).__name__}: {str(e)[:300]})")
 
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(one, members))
     if len(done) < len(members) * 0.9:
-        raise IOError(f"{len(bad)} failed: " + "; ".join(bad[:10]))
+        raise IOError(f"{len(bad)} failed: " + "; ".join(bad[:2]))
     done.sort(key=lambda c: -(c["rev"] or 0))
     save("companies.json", done)
     if allc:
