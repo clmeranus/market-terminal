@@ -484,7 +484,7 @@ def build_company(row, facts, subs):
     part = max((k[1] for k in flow["ocf"] if 350 <= days(k) <= 380), default="-")
     sold = both(gaap, "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "CashProvidedByUsedInOperatingActivitiesDiscontinuedOperations")
     going = spans(gaap, "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations")
-    apart = any(whole.get(k) == going[k] != v for k, v in sold.items())  # General Dynamics leaves it out of the total
+    apart = any(whole.get(k) == going[k] != v for k, v in sold.items() if k[1][:4] >= full[:4])  # General Dynamics leaves it out of the total
     for k, v in sold.items() if full == part and not apart else ():  # only if the years are whole too, so the two match
         if k not in whole:
             flow["ocf"][k] = v
@@ -862,7 +862,7 @@ JOBS = [  # name, function, hours between refreshes
 ]
 
 
-LOGIC = {"companies": 8, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
+LOGIC = {"companies": 9, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
 
 
 def main():
