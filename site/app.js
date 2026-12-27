@@ -323,12 +323,10 @@ async function pCountry(alive, id) {
   };
   if (k) { onChips('im', x => { k = x; go(); }); go(); }
   $('#cmp').onchange = async e => { other = e.target.value ? await data(`country/${e.target.value}`).catch(() => null) : null; if (alive()) go(); };
-  const nm = ({ PRK: 'North Korea', KOR: 'South Korea', COD: 'Democratic Republic of Congo', TUR: 'Turkey', RUS: 'Russia', CIV: 'Ivory Coast' }[id] || c.name.split(',')[0]), el = $('#nw'), g = `https://news.google.com/search?q=${encodeURIComponent(nm + ' economy')}`;
-  try {
-    const r = await fetch(`https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({ query: `"${nm}" economy sourcelang:english`, mode: 'artlist', maxrecords: 12, timespan: '7d', sort: 'hybridrel', format: 'json' })}`, { signal: AbortSignal.timeout(12000) });
-    const a = (await r.json()).articles || [], seen = new Set(); if (!a.length) throw 0;
-    if (el.isConnected) el.innerHTML = newsList(a.filter(x => !seen.has(x.title) && seen.add(x.title)).slice(0, 8).map(x => ({ title: x.title, url: x.url, src: x.domain, at: Date.parse(x.seendate.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z')) }))) + `<div class="wrap"><a class="btn" target="_blank" rel="noopener noreferrer" href="${g}">More on Google News</a></div>`;
-  } catch { if (el.isConnected) el.innerHTML = `<p class="note">The news index didn’t respond.</p><div class="wrap"><a class="btn" target="_blank" rel="noopener noreferrer" href="${g}">Search Google News</a></div>`; }
+  const N = await data(`news/${encodeURIComponent(id)}`).catch(() => null), el = $('#nw'); if (!alive() || !el) return;
+  const g = `https://news.google.com/search?q=${encodeURIComponent((N?.name || c.name.split(',')[0]) + ' economy')}`;
+  el.innerHTML = (N?.items.length ? newsList(N.items.slice(0, 8).map(x => ({ ...x, at: Date.parse(x.at) }))) + `<p class="src">Found by <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">GDELT</a>, checked ${ago(Date.parse(N.to))}. Matched automatically, so some may be off topic.</p>`
+    : `<p class="note">${N ? 'No matching headlines in the past week.' : 'Headlines haven’t been collected yet.'}</p>`) + `<div class="wrap"><a class="btn" target="_blank" rel="noopener noreferrer" href="${g}">${N?.items.length ? 'More on' : 'Search'} Google News</a></div>`;
 }
 
 // ---------- Watchlist ----------
@@ -357,7 +355,7 @@ async function pWatch(alive) {
 // ---------- Settings ----------
 async function pSettings(alive) {
   const s = await data('status').catch(() => null); if (!alive()) return;
-  const N = { yields: 'Treasury yields', fred: 'US economy, energy and foreign bonds', fx: 'Currencies', news: 'Official announcements', commodities: 'Monthly commodities', countries: 'Countries', companies: 'Company financials' };
+  const N = { yields: 'Treasury yields', fred: 'US economy, energy and foreign bonds', fx: 'Currencies', news: 'Official announcements', commodities: 'Monthly commodities', countries: 'Countries', headlines: 'Country headlines', companies: 'Company financials' };
   main.className = ''; main.innerHTML = `<section><h1>Settings</h1><label for="fk">Finnhub key, for live prices and company news</label><input class="f" id="fk" type="password" autocomplete="off" placeholder="${key() ? 'A key is saved' : 'Paste your key'}"><div class="wrap"><button class="btn main" id="sv">Save key</button>${key() ? '<button class="btn" id="rm">Remove key</button>' : ''}</div><p class="note" id="msg" role="status" style="margin-top:10px"></p><p class="note">Get a free key at <a href="https://finnhub.io/register" target="_blank" rel="noopener noreferrer">finnhub.io/register</a>. It’s saved only in this browser and sent only to Finnhub.</p></section>
   ${sec('Data status', s ? table(['Source', 'Last updated'], Object.entries(N).map(([k, l]) => { const j = s.jobs[k] || {}; return [`${l}${j.ok === false ? '<small class="bad">Last attempt failed. Showing earlier data if there is any.</small>' : ''}`, j.updated ? ago(Date.parse(j.updated)) : 'Never']; })) : fail(Error('missing')), 'GitHub checks for new data about every three hours')}
   ${sec('About', '<p class="note">For research and learning. Prices can be delayed or wrong, so check a primary source before relying on one. Not investment advice.</p>')}`;

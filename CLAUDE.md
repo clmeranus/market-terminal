@@ -19,20 +19,23 @@ Rules
 - After changing `app.js` or `style.css`, raise the `?v=` number in `index.html` so phones reload it.
 - Keep SEC requests under 10 a second (currently 6).
 - Third-party pages go in iframes, never as scripts, so they can't read the saved key.
+- Country headlines come from GDELT's bulk files (one every 15 minutes, last 7 days kept in `data/news`). Don't switch
+  to its search API: it refused 9 of 10 requests from GitHub Actions and is as strict with browsers.
 
 Preview: fetch the `data` branch into `site/data`, then `python3 -m http.server -d site`.
 
 ## Status on 2026-12-27
 
-Working: all seven data sources, S&P 500 financials, embedded TradingView charts, Finnhub key entry.
+Working: all eight data sources, S&P 500 financials, embedded TradingView charts, Finnhub key entry.
 
 Known gaps
 - About 22 companies (Citigroup, Duke Energy, Prologis and others) have nothing recent in the SEC's data feed.
   The page says so. Their filings list is current.
 - L3Harris and Comfort Systems have no usable revenue total for 2025 under standard labels.
 - HONA, SKYD and VYLR are new companies with little or no annual history.
-- Country headlines: the GDELT news service timed out in testing, so pages fall back to a Google News link.
-- The economic calendar embed was never seen loading. Check it.
+- Country headlines match on the headline text alone, so some are off topic, and about 50 small countries have none.
+  The page then shows only a Google News link.
+- The economic calendar embed loads. Only high-importance events were seen, though medium ones are requested too.
 - The Colombian peso has only annual rates, because the ECB doesn't publish it.
 - The `probe-finnhub` branch is a leftover test and can be deleted.
 

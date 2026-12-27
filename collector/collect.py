@@ -5,6 +5,7 @@ the failure is recorded in status.json, which the app shows on the page.
 """
 import csv
 import datetime as dt
+import html
 import io
 import json
 import os
@@ -594,9 +595,121 @@ def news():
     return f"{len(items)} items" + (f"; missing: {', '.join(bad)}" if bad else "")
 
 
+# ---------- Country headlines (GDELT) ----------
+# GDELT's search service refuses most requests, so this reads its bulk files instead:
+# one every 15 minutes, listing every article it indexed, with page titles.
+GDELT = "https://storage.googleapis.com/data.gdeltproject.org/gdeltv2/"
+NEWS_DAYS, NEWS_KEEP, STEP = 7, 12, dt.timedelta(minutes=15)
+# World Bank names that newspapers write differently. The first is the one shown in searches.
+ALIAS = {
+    "USA": ["United States", "U.S.", "US"], "GBR": ["United Kingdom", "UK", "U.K.", "Britain", "Northern Ireland"],
+    "KOR": ["South Korea"], "PRK": ["North Korea"], "RUS": ["Russia"], "VNM": ["Vietnam", "Viet Nam"],
+    "TUR": ["Turkey", "Türkiye", "Turkiye"], "ARE": ["United Arab Emirates", "UAE"], "CZE": ["Czech Republic", "Czechia"],
+    "HKG": ["Hong Kong"], "MAC": ["Macau", "Macao"], "SVK": ["Slovakia"], "PRI": ["Puerto Rico"],
+    "CIV": ["Ivory Coast", "Cote d'Ivoire", "Côte d'Ivoire"], "SAU": ["Saudi Arabia", "Saudi"], "MMR": ["Myanmar", "Burma"],
+    "COD": ["Democratic Republic of Congo", "DR Congo", "DRC", "Congo"], "COG": ["Republic of Congo", "Congo-Brazzaville"],
+    "BIH": ["Bosnia and Herzegovina", "Bosnia"], "TTO": ["Trinidad and Tobago", "Trinidad"], "SYR": ["Syria"],
+    "KGZ": ["Kyrgyzstan"], "LAO": ["Laos"], "PSE": ["Palestine", "West Bank", "Gaza"], "BRN": ["Brunei"],
+    "VIR": ["US Virgin Islands", "U.S. Virgin Islands"], "CUW": ["Curaçao", "Curacao"], "CPV": ["Cape Verde", "Cabo Verde"],
+    "SWZ": ["Eswatini", "Swaziland"], "TLS": ["East Timor", "Timor-Leste"], "SXM": ["Sint Maarten"], "MAF": ["Saint Martin"],
+    "LCA": ["Saint Lucia", "St. Lucia", "St Lucia"], "VCT": ["Saint Vincent", "St. Vincent", "St Vincent"],
+    "KNA": ["Saint Kitts and Nevis", "St. Kitts", "St Kitts"], "STP": ["Sao Tome", "São Tomé"],
+    "ATG": ["Antigua and Barbuda", "Antigua"], "TCA": ["Turks and Caicos"], "FSM": ["Micronesia"], "NRU": ["Nauru"],
+}
+# Names that are also people, US places or a bird: the article must also be tagged with the country (GDELT's own codes).
+UNSURE = {"GEO": "GG", "JOR": "JO", "TCD": "CD", "TUR": "TU", "LBN": "LE", "PER": "PE", "GRD": "GJ"}
+NOT_COUNTRIES = ["New Mexico", "Gulf of Mexico", "South China"]
+ECON = re.compile(r"\b(econom\w*|inflation|gdp|central bank|interest rates?|rate (?:cut|hike)s?|exports?|imports?|trade|tariffs?"
+                  r"|budget|debt|bonds?|currency|unemployment|jobs|invest(?:ment|ments|ors?)|stocks?|markets?|imf|recession"
+                  r"|tax(?:es)?|oil|manufacturing|sanctions)\b", re.I)
+SPAM = re.compile(r"\bCAGR\b|\bMarket (?:to|size|share|report|research|analysis|outlook|forecast|set|is|by)\b|US\$ ?[\d.]+ ?(?:Bn|Mn)\b"
+                  r"|\bMarket$|black market|stock photo|farmers.? market|christmas market", re.I)
+PR_SITES = ("openpr.com", "prnewswire.com", "globenewswire.com", "businesswire.com", "einpresswire.com", "einnews.com",
+            "prweb.com", "accesswire.com", "newswire.com", "marketersmedia.com")
+
+
+def clean_title(t, site):
+    """Drops a trailing publication name such as "| The Star"."""
+    t = " ".join(html.unescape(t).split())
+    t = re.split(r" (?:\||::) ", t)[0]
+    head, sep, tail = (t.rpartition(" – ") if " – " in t else t.rpartition(" - "))
+    flat = re.sub(r"\W", "", tail.lower())
+    if sep and flat and (flat in re.sub(r"\W", "", site) or re.sub(r"\W", "", site.split(".")[0]) in flat):
+        t = head
+    return t.strip()
+
+
+def headlines():
+    index = json.loads((OUT / "countries.json").read_text())
+    names = {c["id"]: ALIAS.get(c["id"]) or [re.sub(r" \(.*", "", c["name"].split(",")[0])] for c in index}
+    owner = {n: iso for iso, ns in names.items() for n in ns} | {n: None for n in NOT_COUNTRIES}
+    find = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(owner, key=len, reverse=True))) + r")(?!\w)")
+
+    def read(stamp):
+        try:
+            z = zipfile.ZipFile(io.BytesIO(get(f"{GDELT}{stamp}.gkg.csv.zip", tries=2, timeout=30).content))
+        except requests.HTTPError:  # GDELT skips a file now and then
+            return []
+        out = []
+        for line in z.read(z.namelist()[0]).decode("utf-8", "replace").splitlines():
+            m = re.search(r"<PAGE_TITLE>(.*?)</PAGE_TITLE>", line)
+            f = line.split("\t")
+            if not m or len(f) < 27 or not f[4].startswith("http") or f[3].endswith(PR_SITES):
+                continue
+            title = clean_title(m[1], f[3])
+            if len(title) < 20 or not ECON.search(title) or SPAM.search(title):
+                continue
+            for iso in {owner[n] for n in find.findall(title) if not (n == "US" and title.isupper())} - {None}:
+                if iso == "GEO" and "#USGA#" in f[9]:  # the US state
+                    continue
+                if iso not in UNSURE or f"#{UNSURE[iso]}#" in f[9]:
+                    out.append((iso, {"title": title[:240], "url": f[4], "src": f[3], "at": at(stamp).isoformat(timespec="minutes")}))
+        return out
+
+    def at(stamp):
+        return dt.datetime.strptime(stamp, "%Y%m%d%H%M%S").replace(tzinfo=dt.timezone.utc)
+
+    latest = at(re.search(r"(\d{14})\.gkg", get(GDELT + "lastupdate.txt", tries=3, timeout=30).text)[1])
+    state_file, oldest = OUT / "news" / "state.json", latest - dt.timedelta(days=NEWS_DAYS)
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    t = max(oldest, at(state["to"])) if state else oldest
+    todo = [s for s in state.get("missed", []) if at(s) > oldest]
+    while t < latest:
+        t += STEP
+        todo.append(t.strftime("%Y%m%d%H%M%S"))
+    fresh, missed, err = {}, [], None
+    with ThreadPoolExecutor(6) as pool:
+        for stamp, job in [(s, pool.submit(read, s)) for s in todo]:
+            try:
+                for iso, item in job.result():
+                    fresh.setdefault(iso, []).append(item)
+            except Exception as e:  # tried again on the next run
+                missed.append(stamp)
+                err = e
+    if todo and len(missed) == len(todo):
+        raise IOError(f"no files could be read: {err}")
+    filled = 0
+    for iso, ns in names.items():
+        p = OUT / "news" / f"{iso}.json"
+        items = fresh.get(iso, []) + (json.loads(p.read_text())["items"] if p.exists() else [])
+        keep, seen, sites = [], set(), {}
+        for i in sorted(items, key=lambda i: i["at"], reverse=True):
+            same = re.sub(r"\W+", " ", i["title"]).lower()[:60]
+            if dt.datetime.fromisoformat(i["at"]) <= oldest or same in seen or sites.get(i["src"], 0) >= 3 or len(keep) == NEWS_KEEP:
+                continue
+            seen.add(same)
+            sites[i["src"]] = sites.get(i["src"], 0) + 1
+            keep.append(i)
+        filled += bool(keep)
+        save(f"news/{iso}.json", {"name": ns[0], "to": latest.isoformat(timespec="minutes"), "items": keep})
+    save("news/state.json", {"to": latest.strftime("%Y%m%d%H%M%S"), "missed": missed})
+    return f"{filled} of {len(names)} countries, {len(todo)} files" + (f"; {len(missed)} to retry" if missed else "")
+
+
 JOBS = [  # name, function, hours between refreshes
     ("yields", yields, 2), ("fred", fred, 2), ("fx", fx, 2), ("news", news, 0),
     ("commodities", commodities, 20), ("countries", countries, 24 * 6), ("companies", companies, 20),
+    ("headlines", headlines, 0),
 ]
 
 
