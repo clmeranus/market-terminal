@@ -21,3 +21,20 @@ Rules
 - Third-party pages go in iframes, never as scripts, so they can't read the saved key.
 
 Preview: fetch the `data` branch into `site/data`, then `python3 -m http.server -d site`.
+
+## Status on 2026-12-27
+
+Working: all seven data sources, S&P 500 financials, embedded TradingView charts, Finnhub key entry.
+
+Known gaps
+- About 22 companies (Citigroup, Duke Energy, Prologis and others) have nothing recent in the SEC's data feed.
+  The page says so. Their filings list is current.
+- L3Harris and Comfort Systems have no usable revenue total for 2025 under standard labels.
+- HONA, SKYD and VYLR are new companies with little or no annual history.
+- Country headlines: the GDELT news service timed out in testing, so pages fall back to a Google News link.
+- The economic calendar embed was never seen loading. Check it.
+- The Colombian peso has only annual rates, because the ECB doesn't publish it.
+- The `probe-finnhub` branch is a leftover test and can be deleted.
+
+When company figures look wrong, check `REV`, `revenue()` and `fiscal_ends()` in the collector, compare with the
+actual 10-K, then raise the number in `LOGIC` so every company is read again.
