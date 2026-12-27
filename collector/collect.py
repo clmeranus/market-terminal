@@ -344,7 +344,9 @@ def fiscal_ends(gaap):
 
 
 def spans(gaap, tag):
-    """{(start, end): value}, keeping the most recently filed figure for each period."""
+    """{(start, end): value}, keeping the most recently filed figure for each period.
+    For a full year an annual report beats a later quarterly one: Comfort Systems' 10-Q for early 2026
+    put full-year dates on its first-quarter 2025 figures."""
     best = {}
     for unit, rows in (gaap.get(tag, {}).get("units") or {}).items():
         if unit not in ("USD", "USD/shares", "shares"):
@@ -353,8 +355,9 @@ def spans(gaap, tag):
             if r.get("form", "").replace("/A", "") not in FORMS or r.get("val") is None:
                 continue
             k = (r.get("start"), r["end"])
-            if k not in best or r["filed"] >= best[k][0]:
-                best[k] = (r["filed"], r["val"])
+            rank = (350 <= days(k) <= 380 and r["form"][:4] in ("10-K", "20-F", "40-F"), r["filed"])
+            if k not in best or rank >= best[k][0]:
+                best[k] = (rank, r["val"])
     return {k: v for k, (_, v) in best.items()}
 
 
@@ -372,6 +375,20 @@ def both(gaap, a, b):
     return {k: x[k] + y[k] for k in x if k in y}
 
 
+def relabel(gaap, out):
+    """Some annual reports (L3Harris) put fourth-quarter dates on the full-year total. Such a figure either equals
+    the year's, or is what the first nine months plus one more ordinary quarter would come to."""
+    for y in [k for k in merge([spans(gaap, "NetIncomeLoss"), spans(gaap, "ProfitLoss")]) if 350 <= days(k) <= 380]:
+        for q in [k for k in out if k[1] == y[1] and 75 <= days(k) <= 105]:
+            v = out[q]
+            nine = next((x for k, x in out.items() if k[0] and near(k[0], y[0], 8) and 255 <= days(k) <= 290), None)
+            if v and out.get(y) == v:
+                del out[q]
+            elif nine and nine > 0 and out.get(y, 0) < v and nine / 6 <= v - nine <= nine * 2 / 3:
+                out[y] = v
+                del out[q]
+
+
 def revenue(gaap):
     out = {}
     # The total is the largest of these: some companies tag only part of their revenue with one of them.
@@ -384,6 +401,7 @@ def revenue(gaap):
     # no total tagged: rebuild it from two lines that must add up to it
     for k, v in both(gaap, "OperatingIncomeLoss", "CostsAndExpenses").items():
         out.setdefault(k, v)
+    relabel(gaap, out)
     # The newest year can't be smaller than part of itself: if it is, only a slice was tagged, so show nothing.
     # Older years can be, properly: they get restated after a business is sold, while their quarters don't.
     years = [k for k in out if 350 <= days(k) <= 380]
@@ -800,7 +818,7 @@ JOBS = [  # name, function, hours between refreshes
 ]
 
 
-LOGIC = {"companies": 5, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
+LOGIC = {"companies": 6, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
 
 
 def main():
