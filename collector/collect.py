@@ -302,12 +302,13 @@ FLOW = {
                "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"],
 }
 REV = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
-       "SalesRevenueGoodsNet", "RegulatedAndUnregulatedOperatingRevenue",
+       "SalesRevenueGoodsNet", "RegulatedAndUnregulatedOperatingRevenue", "RegulatedOperatingRevenue",
        "RevenueFromContractWithCustomerIncludingAssessedTax", "OperatingLeaseLeaseIncome"]
 STOCK = {
     "assets": ["Assets"], "liab": ["Liabilities"],
     "equity": ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
     "cash": ["CashAndCashEquivalentsAtCarryingValue",
+             "CashAndCashEquivalentsAtCarryingValueIncludingDiscontinuedOperations",
              "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "Cash"],
     "ltd_n": ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"],
     "ltd_c": ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"],
@@ -369,10 +370,10 @@ def merge(maps):
     return out
 
 
-def both(gaap, a, b):
-    """a + b for every period in which the company reported both."""
+def both(gaap, a, b, sign=1):
+    """a + b (or a - b) for every period in which the company reported both."""
     x, y = spans(gaap, a), spans(gaap, b)
-    return {k: x[k] + y[k] for k in x if k in y}
+    return {k: x[k] + sign * y[k] for k in x if k in y}
 
 
 def relabel(gaap, out):
@@ -389,14 +390,35 @@ def relabel(gaap, out):
                 del out[q]
 
 
-def revenue(gaap):
-    out = {}
+# Which label holds the total printed in the company's 10-K, where the usual rules pick a figure before internal
+# sales or hedging losses, or include restricted cash. The health test shows when a company needs adding.
+_CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
+PREFER = {"RSG": {"rev": _CONTRACT}, "HAS": {"rev": _CONTRACT}, "WMB": {"rev": "Revenues"}, "LNG": {"rev": "Revenues"},
+          "DVN": {"rev": "Revenues"}, "HIG": {"cash": "Cash"}, "AIG": {"cash": "Cash"},
+          "MA": {"ni": "ProfitLoss"}, "APA": {"rev": "none"}}  # its total isn't tagged, and what can be added up includes gains on sales
+
+
+def revenue(gaap, prefer=None):
+    if prefer == "none":
+        return {}
+    out, contract, total = {}, spans(gaap, _CONTRACT), spans(gaap, "Revenues")
     # The total is the largest of these: some companies tag only part of their revenue with one of them.
     # Banks report net interest income plus noninterest income. Landlords report lease income.
-    for m in [*(spans(gaap, t) for t in REV), both(gaap, "InterestIncomeExpenseNet", "NoninterestIncome"),
-              both(gaap, "GrossProfit", "CostOfRevenue"), both(gaap, "GrossProfit", "CostOfGoodsAndServicesSold")]:
+    for m in (spans(gaap, t) for t in REV):
         for k, v in m.items():
             out[k] = max(out.get(k, v), v)
+    for m in both(gaap, "GrossProfit", "CostOfRevenue"), both(gaap, "GrossProfit", "CostOfGoodsAndServicesSold"):
+        for k, v in m.items():  # a small gap means the costs include something else (Gartner), not that revenue is missing
+            if k not in out or v > out[k] * 1.02:
+                out[k] = v
+    for k, v in both(gaap, "InterestIncomeExpenseNet", "NoninterestIncome").items():
+        if k not in out or out[k] < v * 1.02:  # just above it is the tax-adjusted total some banks (US Bancorp) add
+            out[k] = v
+    for k, v in contract.items():  # hedging losses and refunds (Occidental, Con Edison) come off sales to customers
+        if k in total and out[k] == v > total[k] > v * 0.92:
+            out[k] = total[k]
+    if prefer:
+        out.update(spans(gaap, prefer))
     out.update(spans(gaap, "RevenuesNetOfInterestExpense"))
     # no total tagged: rebuild it from two lines that must add up to it
     for k, v in both(gaap, "OperatingIncomeLoss", "CostsAndExpenses").items():
@@ -449,7 +471,19 @@ def quarters(m):
 def build_company(row, facts, subs):
     gaap = facts.get("facts", {}).get("us-gaap", {})
     flow = {k: merge([spans(gaap, t) for t in tags]) for k, tags in FLOW.items()}
-    flow["rev"] = revenue(gaap)
+    # where only the parts are tagged: the owners' share of profit, and cash flow including a business being sold
+    own, common = spans(gaap, "NetIncomeLoss"), spans(gaap, "NetIncomeLossAvailableToCommonStockholdersBasic")
+    for k, v in both(gaap, "ProfitLoss", "NetIncomeLossAttributableToNoncontrollingInterest", -1).items():
+        if k not in own and v >= common.get(k, v) - abs(v) * 1e-4 and "ni" not in PREFER.get(row["t"], {}):
+            flow["ni"][k] = v
+    whole = spans(gaap, "NetCashProvidedByUsedInOperatingActivities")
+    full = max((k[1] for k in whole if 350 <= days(k) <= 380), default="")
+    part = max((k[1] for k in flow["ocf"] if 350 <= days(k) <= 380), default="-")
+    sold = both(gaap, "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "CashProvidedByUsedInOperatingActivitiesDiscontinuedOperations")
+    for k, v in sold.items() if full == part else ():  # only if the years are whole too, so the two match
+        if k not in whole:
+            flow["ocf"][k] = v
+    flow["rev"] = revenue(gaap, PREFER.get(row["t"], {}).get("rev"))
     for k, v in flow["cor"].items():
         if k in flow["rev"]:
             flow["gp"].setdefault(k, flow["rev"][k] - v)
@@ -462,7 +496,7 @@ def build_company(row, facts, subs):
         else:
             ends.append(e)
     ends = ends[-10:]
-    inst = {k: {p[1]: v for p, v in merge([spans(gaap, t) for t in tags]).items()} for k, tags in STOCK.items()}
+    inst = {k: {p[1]: v for p, v in merge([spans(gaap, t) for t in [*filter(None, [PREFER.get(row["t"], {}).get(k)]), *tags]]).items()} for k, tags in STOCK.items()}
     alleq = {p[1]: v for p, v in spans(gaap, "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest").items()}
 
     def bal(e):
@@ -823,7 +857,7 @@ JOBS = [  # name, function, hours between refreshes
 ]
 
 
-LOGIC = {"companies": 7, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
+LOGIC = {"companies": 8, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
 
 
 def main():

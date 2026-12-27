@@ -186,8 +186,8 @@ LABEL = {k: re.compile(v, re.I) for k, v in {
     "rev": r"^(total |net |consolidated |operating )*(revenues?|sales)( and other( income)?| and revenues)?(,? ?(net|total)( of interest expense)?)?$|^total (net )?(operating )?(revenues?|sales)\b(?!.*(cost|expens))|^revenues?, net",
     "gp": r"^(total )?gross (profit|margin)$", "op": r"^(total )?(operating (income|profit|earnings)|(income|earnings|profit|\(?loss\)?|income \(loss\)) from operations)( \(loss\))?$",
     "ni": r"^(consolidated )?net (income|earnings|loss|\(loss\))", "eps": r"dilut", "ocf": r"^(total )?(net )?cash.*operating activities$",
-    "capex": r"capital expenditure|property.*equipment|additions to (property|plant)", "assets": r"^total assets$", "liab": r"^total liabilities$",
-    "equity": r"^total .*(equity|deficit|investment)", "cash": r"^cash"}.items()}
+    "capex": r"^(total )?capital expenditures|(purchase|addition|expenditure|payment|acquisition|investment).*(property|plant).*equipment", "assets": r"^total assets$", "liab": r"^total liabilities$",
+    "equity": r"^total (?!liabilit).*(equity|deficit)", "cash": r"^cash(?!.*restricted)"}.items()}
 NAME = {"rev": "Revenue", "gp": "Gross profit", "op": "Operating income", "ni": "Net income", "eps": "Earnings per share", "ocf": "Operating cash flow",
         "capex": "Capital spending", "assets": "Total assets", "liab": "Total liabilities", "equity": "Shareholders' equity", "cash": "Cash"}
 
@@ -228,7 +228,7 @@ def statement(page):
     rows = []
     for tr in trs:
         cells = [(k, text(x)) for k, x in re.findall(r"<td class=\"(\w+)\"[^>]*>(.*?)</td>", tr, re.S)]
-        vals = [x for k, x in cells[1:] if k not in ("fn", "fnt")]
+        vals = [x for k, x in cells[1:] if k not in ("fn", "fnt", "th")]
         if not cells or len(vals) != len(dates):
             continue
         lab = cells[0][1]
@@ -273,7 +273,7 @@ def column(rows, end, months):
     keys = {k for _, v in rows for k in v if c.near(k[0], end, 8) and (abs(k[1] - months) <= (1 if months > 3 else 0) or (months and not k[1]))}
     if not keys:
         return []
-    k = min(keys, key=lambda k: (abs((c.day(k[0]) - c.day(end)).days), not k[1]))
+    k = min(keys, key=lambda k: (abs((c.day(k[0]) - c.day(end)).days), not k[1], abs(k[1] - months)))
     return [(lab, v[k], i) for i, (lab, v) in enumerate(rows) if k in v]
 
 
@@ -285,14 +285,31 @@ def judge(key, shown, col, unit):
     """(status, figure in the filing). ok: printed in the right column. off: the filing's own line says otherwise."""
     if shown is None or not col:
         return "none", None
-    if key == "eps":
-        lab = [x for n, v, _ in col if LABEL["eps"].search(n) and not re.search(r"^diluted shares|weighted|average|number of|outstanding|dividend|effect", n, re.I)
-               for x in ([v / unit] if abs(v) >= unit * 0.01 and unit > 1 else [v])]  # labels don't always say "per share"
-        return ("none", None) if not lab else ("ok", shown) if any(abs(v - shown) < 0.0051 for v in lab) else ("off", lab[-1])
+    if key == "eps":  # labels don't always say "per share", so the unit is tried both ways
+        if any(abs(v / u - shown) < 0.0051 for n, v, _ in col if LABEL["eps"].search(n) for u in (1, unit)):
+            return "ok", shown
+        lab = [v for n, v, _ in col if LABEL["eps"].search(n) and re.search(r"per .*share|earnings|income|loss", n, re.I)
+               and not re.search(r"weighted|average|number of|shares (used|outstanding)|dividend|effect", n, re.I) and abs(v) < 2000]
+        return ("off", lab[-1]) if lab else ("none", None)
+    if key == "capex":
+        col = [(n, -v, i) for n, v, i in col]
     lab = [v for n, v, _ in col if LABEL[key].search(n)]
     if key == "rev" and lab and max(lab) > shown * 1.005 + unit:  # a figure on the statement, but only part of the total
         return "off", max(lab)
+    if key == "ni":  # the total is also printed, but only the owners' share is the company's own profit
+        mine = [v for n, v, _ in col if LABEL["ni"].search(n) and re.search(r"attributable to", n, re.I) and not re.search(r"non-?controlling|minority|common|participating|preferred|basic|diluted", n, re.I)]
+        outside = any(abs(v) > unit for n, v, _ in col if re.search(r"non-?controlling|minority", n, re.I))
+        if not mine and outside:
+            mine = [v for n, v, _ in col if LABEL["ni"].search(n) and re.search(r"(attributable|available|applicable) to .*common", n, re.I) and abs(v) > 1e4]
+        if mine and not any(same(shown, v, unit) for v in mine) and same(shown, lab[0], unit):
+            return "off", mine[0]
     if any(same(shown, v, unit) for _, v, _ in col):
+        return "ok", shown
+    if key in ("ni", "equity"):  # the owners' share: the total less outside owners' part, which some pages leave blank
+        part = [abs(v) for n, v, _ in col if re.search(r"non-?controlling|minority|redeemable", n, re.I)]
+        if any(same(shown, t + s * q, unit * 2) for t in lab for q in part for s in (1, -1)):
+            return "ok", shown
+    if key in ("liab", "cash") and len(lab) > 1 and same(shown, sum(lab), unit * 3):  # listed by division, with no grand total
         return "ok", shown
     if key == "rev":  # banks: net interest income plus everything else
         n = [v for n, v, _ in col if re.search(r"^(total )?net interest income$", n, re.I)]
@@ -300,6 +317,13 @@ def judge(key, shown, col, unit):
         if n and o:
             return ("ok", shown) if same(shown, n[0] + o[0], unit * 3) else ("off", n[0] + o[0])
     return ("off", min(lab, key=lambda v: abs(v - shown))) if lab else ("none", None)
+
+
+def foot(F, end, shown):
+    """Is this a cash balance on the cash flow statement? Banks' cash includes deposits held at other banks."""
+    rows, unit = F.get("cf", ([], 1))
+    return shown is not None and any(c.near(d[0], end, 8) and same(shown, x, unit) for n, v in rows
+                                     if re.search(r"cash", n, re.I) and not re.search(r"beginning|january 1\b|change|net cash|cash (flow|provided|used)", n, re.I) for d, x in v.items())
 
 
 def printed(url, key, shown):
@@ -327,7 +351,7 @@ def check(co):
         elif shown is not None:
             un += 1
     y, a, q = (co["years"] or [None])[-1], co.get("annual"), co.get("interim")
-    A = None
+    Q = None
     if a and (not y or not c.near(y["end"], a["period"], 10) and y["end"] < a["period"]):
         late = a["period"]
     elif a and y:
@@ -335,6 +359,12 @@ def check(co):
         for k, pg in PAGE.items():
             rows, unit = A.get(pg, ([], 1))
             st, ref = judge(k, y.get(k), column(rows, y["end"], 0 if pg == "bs" else 12), unit)
+            if k == "cash" and st != "ok" and foot(A, y["end"], y[k]):
+                st = "ok"
+            if pg == "bs" and st == "off" and q and q["period"] > a["period"]:  # companies revise last year's balance after a sale or spin-off
+                Q = Q or filing(q["url"])
+                rows, unit = Q.get("bs", ([], 1))
+                st = "ok" if judge(k, y[k], column(rows, y["end"], 0), unit)[0] == "ok" else st
             if st != "ok" and k in ("rev", "op", "ni") and y.get(k) and printed(a["url"], k, y[k]):
                 st = "ok"
             note(st, k, "year to " + y["end"], y.get(k), ref)
@@ -344,16 +374,26 @@ def check(co):
         if not late and last < q["period"] and not c.near(last or "2000-01-01", q["period"], 10):
             late = q["period"]
         if not late and y:
-            Q = filing(q["url"])
+            Q = Q or filing(q["url"])
             for k in ("rev", "op", "ni", "ocf", "capex"):
                 t = T.get(k)
                 if not t or y.get(k) is None or not c.near(t[0], q["period"], 10):
                     continue
                 rows, unit = Q.get(PAGE[k], ([], 1))
-                months = max((d[1] for _, v in rows for d in v if c.near(d[0], t[0], 8)), default=0)
+                since = (c.day(t[0]) - c.day(y["end"])).days / 30.44
+                months = min((d[1] for _, v in rows for d in v if c.near(d[0], t[0], 8)), key=lambda m: abs(m - since), default=0)
+                if abs(months - since) > 0.75:  # no column for the year so far
+                    un += 1
+                    continue
                 year_ago = (c.day(t[0]) - dt.timedelta(days=364)).isoformat()
                 cur, old = column(rows, t[0], months), {i: v for _, v, i in column(rows, year_ago, months)}  # by row: labels repeat
                 est = [(n, y[k] + s * (v - old[i])) for n, v, i in cur if i in old for s in ((1, -1) if k == "capex" else (1,))]
+                if k == "ni":  # the owners' share again: the total's change less that of outside owners' part
+                    part = [abs(v) - abs(old[i]) for n, v, i in cur if i in old and re.search(r"non-?controlling|minority", n, re.I)]
+                    est += [("", e + x * q) for n, e in est if LABEL["ni"].search(n) for q in part for x in (1, -1)]
+                if k == "ocf":  # some list the business being sold on its own line
+                    two = [e - y[k] for n, e in est if LABEL["ocf"].search(n) or re.search(r"operating activities.*(continuing|discontinued)", n, re.I)]
+                    est += [("", y[k] + a + b) for i, a in enumerate(two) for b in two[i + 1:]]
                 if any(same(t[1], e, unit * 3) for _, e in est):
                     ok += 1
                 else:
@@ -368,7 +408,8 @@ def check(co):
             b = co["balance"]
             if b and c.near(b["end"], q["period"], 10):
                 for k in ("assets", "equity", "cash"):
-                    note(*(lambda r: (r[0], k, "at " + b["end"], b[k], r[1]))(judge(k, b[k], column(rows, b["end"], 0), unit)))
+                    st, ref = judge(k, b[k], column(rows, b["end"], 0), unit)
+                    note("ok" if k == "cash" and st != "ok" and foot(Q, b["end"], b[k]) else st, k, "at " + b["end"], b[k], ref)
     return {"ok": ok, "un": un, "bad": bad, "late": late}
 
 
