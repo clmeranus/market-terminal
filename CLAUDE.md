@@ -39,7 +39,6 @@ Working: all eleven data jobs, S&P 500 financials, embedded TradingView charts, 
 Known gaps
 - About 22 companies (Citigroup, Duke Energy, Prologis and others) have nothing recent in the SEC's data feed.
   The page says so. Their filings list is current.
-- L3Harris and Comfort Systems have no usable revenue total for 2025 under standard labels.
 - HONA, SKYD and VYLR are new companies with little or no annual history.
 - Country headlines match on the headline text alone, so some are off topic, and about 50 small countries have none.
   The page then shows only a Google News link.
@@ -49,6 +48,9 @@ Known gaps
 - FiscalData's auction tables stopped in October 2026, so auctions come from TreasuryDirect.
 - The Colombian peso has only annual rates, because the ECB doesn't publish it.
 - The `probe-finnhub` branch is a leftover test. Claude's sessions can't delete branches, so the owner has to.
+
+Companies sometimes put the wrong dates on figures. Two cases are handled: full-year totals dated as the fourth quarter
+(L3Harris, NiSource; see `relabel()`), and quarterly figures dated as a full year (Comfort Systems; see `spans()`).
 
 When company figures look wrong, check `REV`, `revenue()` and `fiscal_ends()` in the collector, compare with the
 actual 10-K, then raise the number in `LOGIC` so every company is read again.
