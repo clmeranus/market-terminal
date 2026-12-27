@@ -369,15 +369,14 @@ def revenue(gaap):
     out = {}
     # The total is the largest of these: some companies tag only part of their revenue with one of them.
     # Banks report net interest income plus noninterest income. Landlords report lease income.
-    for m in [*(spans(gaap, t) for t in REV), both(gaap, "InterestIncomeExpenseNet", "NoninterestIncome")]:
+    for m in [*(spans(gaap, t) for t in REV), both(gaap, "InterestIncomeExpenseNet", "NoninterestIncome"),
+              both(gaap, "GrossProfit", "CostOfRevenue"), both(gaap, "GrossProfit", "CostOfGoodsAndServicesSold")]:
         for k, v in m.items():
             out[k] = max(out.get(k, v), v)
     out.update(spans(gaap, "RevenuesNetOfInterestExpense"))
     # no total tagged: rebuild it from two lines that must add up to it
-    for m in (both(gaap, "GrossProfit", "CostOfRevenue"), both(gaap, "GrossProfit", "CostOfGoodsAndServicesSold"),
-              both(gaap, "OperatingIncomeLoss", "CostsAndExpenses")):
-        for k, v in m.items():
-            out.setdefault(k, v)
+    for k, v in both(gaap, "OperatingIncomeLoss", "CostsAndExpenses").items():
+        out.setdefault(k, v)
     return out
 
 
@@ -595,7 +594,7 @@ JOBS = [  # name, function, hours between refreshes
 ]
 
 
-LOGIC = {"companies": 2}  # raise a number after changing how a source is read, to refresh it on the next run
+LOGIC = {"companies": 3}  # raise a number after changing how a source is read, to refresh it on the next run
 
 
 def main():
