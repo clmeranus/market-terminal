@@ -23,13 +23,33 @@ jobs:
           SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
         run: |
           python collector/collect.py companies
-          python collector/health.py
-          python - <<'PY'
-          import json
-          h = json.load(open("site/data/health.json"))["companies"]
-          print("SUM ok", sum(x["ok"] for x in h.values()), "bad", sum(len(x["bad"]) for x in h.values()), "un", sum(x["un"] for x in h.values()), "late", sum(bool(x["late"]) for x in h.values()), "err", sum(bool(x.get("err")) for x in h.values()))
-          for t, x in sorted(h.items()):
-              if x["late"]: print("LATE", t, x["late"])
-              for b in x["bad"]: print("BAD", t, *b, sep=" | ")
-              if x["ok"] < 8 and not x["late"]: print("FEW", t, x["ok"], x["un"], x.get("err"))
+          cat > cap.py <<'PY'
+          import sys, re, json, io, tarfile, base64, pathlib
+          sys.path.insert(0, "collector")
+          import health as h
+          pages, real = {}, h.sec
+          def sec(url, tries=3):
+              t = real(url, tries)
+              if url.endswith("FilingSummary.xml"): k = t
+              elif re.search(r"/R\d+\.htm$", url):
+                  m = re.search(r'<table class="report".*?</table>', t, re.S); k = m[0] if m else ""
+                  k = re.sub(r' (onclick|href|onmouse\w+)="[^"]*"', "", k)
+              else:
+                  k = "".join(r for r in re.findall(r"<tr.*?</tr>", t, re.S | re.I) if (c := [x for x in (h.text(y) for y in re.findall(r"<td.*?</td>", r, re.S | re.I)) if x]) and any(h.LABEL[z].search(c[0].rstrip(": ")) for z in ("rev", "op", "ni")))
+                  k = re.sub(r' (style|id|class)="[^"]*"', "", k)
+              pages[url] = k
+              return t
+          h.sec = sec
+          comp, n = h.companies({})
+          b = io.BytesIO()
+          with tarfile.open(fileobj=b, mode="w:xz") as t:
+              def put(name, s):
+                  s = s.encode(); i = tarfile.TarInfo(name); i.size = len(s); t.addfile(i, io.BytesIO(s))
+              put("pages.json", json.dumps(pages)); put("result.json", json.dumps(comp))
+              for p in pathlib.Path("site/data/company").glob("*.json"):
+                  c = json.loads(p.read_text()); c.pop("filings", None); put("company/" + p.name, json.dumps(c))
+          x = base64.b64encode(b.getvalue()).decode()
+          print("PAGES", len(pages), "BYTES", len(x))
+          for i in range(0, len(x), 4000): print("B64:" + x[i:i + 4000])
           PY
+          python cap.py
