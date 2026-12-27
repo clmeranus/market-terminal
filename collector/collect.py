@@ -111,6 +111,12 @@ FRED = {
     "PAYEMS": ("Jobs added in month", "k change", "us"),
     "A191RL1Q225SBEA": ("Real GDP growth, annualized", "%", "us"),
     "RSAFS": ("Retail sales (year over year)", "% yoy", "us"),
+    "PCEPILFE": ("Core PCE prices (year over year)", "% yoy", "us"),
+    "ICSA": ("New jobless claims, weekly", "count", "us"),
+    "HOUST": ("Housing starts, thousands a year", "count", "us"),
+    "INDPRO": ("Industrial production (year over year)", "% yoy", "us"),
+    "DTWEXBGS": ("US dollar index, broad", "index", "us"),
+    "WALCL": ("Federal Reserve assets, $ millions", "count", "us"),
     "IRLTLT01DEM156N": ("Germany", "%", "bond"),
     "IRLTLT01GBM156N": ("United Kingdom", "%", "bond"),
     "IRLTLT01JPM156N": ("Japan", "%", "bond"),
@@ -595,6 +601,87 @@ def news():
     return f"{len(items)} items" + (f"; missing: {', '.join(bad)}" if bad else "")
 
 
+# ---------- Money markets (New York Fed) and federal debt (Treasury) ----------
+def money():
+    base = "https://markets.newyorkfed.org/api/rates/"
+    out = {}
+    for name, path in {"SOFR": "secured/sofr", "BGCR": "secured/bgcr", "TGCR": "secured/tgcr",
+                       "EFFR": "unsecured/effr", "OBFR": "unsecured/obfr"}.items():
+        rows = sorted(get(f"{base}{path}/last/260.json", tries=3).json()["refRates"], key=lambda r: r["effectiveDate"])
+        rows = [r for r in rows if r.get("percentRate") is not None]
+        last = rows[-1]
+        out[name] = {"d": [r["effectiveDate"] for r in rows], "v": [r["percentRate"] for r in rows],
+                     "vol": last.get("volumeInBillions"), "p1": last.get("percentPercentile1"), "p99": last.get("percentPercentile99")}
+        if last.get("targetRateFrom") is not None:
+            out["target"] = [last["targetRateFrom"], last["targetRateTo"]]
+    q = ("https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny"
+         f"?fields=record_date,tot_pub_debt_out_amt,debt_held_public_amt&page%5Bsize%5D=1300&sort=-record_date")
+    rows = get(q, tries=3).json()["data"][::-1]
+    rows = rows[:-60:5] + rows[-60:]
+    debt = {"d": [r["record_date"] for r in rows], "v": [sig(num(r["tot_pub_debt_out_amt"]), 8) for r in rows],
+            "public": sig(num(rows[-1]["debt_held_public_amt"]), 8)}
+    save("money.json", {"rates": out, "debt": debt})
+    return f"rates to {out['SOFR']['d'][-1]}, debt to {debt['d'][-1]}"
+
+
+# ---------- Treasury auctions (TreasuryDirect) ----------
+# FiscalData's auction tables stopped updating in October 2026, so this uses TreasuryDirect.
+def auctions():
+    def rows(kind):
+        out = []
+        for a in get(f"https://www.treasurydirect.gov/TA_WS/securities/{kind}", tries=3).json():
+            rate, what = next(((num(a.get(k)), w) for k, w in (("highYield", "yield"), ("highRate", "rate"), ("highDiscountMargin", "margin"))
+                               if num(a.get(k)) is not None), (None, None))
+            day = a.get("competitiveAuctionCloseDate") or a.get("auctionDate") or ""
+            got, ind = num(a.get("totalParAwardedInsideOfOfferingAmount")), num(a.get("indirectBiddersCompetitiveParAwarded"))
+            out.append({"date": day[:10], "type": a["type"], "term": a["securityTerm"], "cusip": a["cusip"],
+                        "size": num(a.get("offeringAmount")), "issue": (a.get("issueDate") or "")[:10],
+                        "matures": (a.get("maturityDate") or "")[:10], "reopen": a.get("reopening") == "Yes",
+                        "high": rate, "what": what, "cover": num(a.get("bidToCoverRatio")),
+                        "indirect": round(ind / got * 100, 1) if got and ind is not None else None})
+        return [r for r in out if r["date"]]
+    past = sorted(rows("auctioned?format=json&days=60"), key=lambda r: r["date"], reverse=True)
+    past = [r for r in past if r["cover"] is not None]
+    done = {(r["cusip"], r["date"]) for r in past}
+    ahead = sorted((r for r in rows("upcoming?format=json") if (r["cusip"], r["date"]) not in done and r["date"] >= TODAY.isoformat()),
+                   key=lambda r: r["date"])
+    assert past, "no results"
+    save("auctions.json", {"upcoming": ahead, "results": past})
+    return f"{len(ahead)} upcoming, {len(past)} results to {past[0]['date']}"
+
+
+# ---------- Futures positions (CFTC Commitments of Traders) ----------
+COT = {
+    "Stock indexes": {"13874A": "S&P 500 E-mini", "209742": "Nasdaq 100 E-mini", "239742": "Russell 2000 E-mini", "124603": "Dow Jones E-mini", "1170E1": "VIX"},
+    "Interest rates": {"042601": "2-year Treasury", "044601": "5-year Treasury", "043602": "10-year Treasury", "020601": "Treasury bond", "134741": "3-month SOFR", "045601": "Fed funds"},
+    "Currencies": {"099741": "Euro", "097741": "Japanese yen", "096742": "British pound", "092741": "Swiss franc", "090741": "Canadian dollar", "232741": "Australian dollar", "112741": "New Zealand dollar", "095741": "Mexican peso"},
+    "Energy": {"067651": "WTI crude oil", "023651": "Natural gas", "111659": "Gasoline", "022651": "Diesel"},
+    "Metals": {"088691": "Gold", "084691": "Silver", "085692": "Copper", "076651": "Platinum"},
+    "Farm goods": {"002602": "Corn", "005602": "Soybeans", "001602": "Wheat", "080732": "Sugar", "083731": "Coffee", "073732": "Cocoa", "033661": "Cotton", "057642": "Live cattle", "054642": "Lean hogs"},
+}
+
+
+def cot():
+    names = {c: (n, g) for g, m in COT.items() for c, n in m.items()}
+    since = (TODAY - dt.timedelta(days=365 * 3 + 7)).isoformat()
+    rows = get("https://publicreporting.cftc.gov/resource/6dca-aqww.json", tries=3, timeout=90, params={
+        "$select": "cftc_contract_market_code as c,report_date_as_yyyy_mm_dd as d,open_interest_all as oi,"
+                   "noncomm_positions_long_all as l,noncomm_positions_short_all as s",
+        "$where": f"d > '{since}' AND c in ({','.join(repr(c) for c in names)})", "$order": "d", "$limit": "20000"}).json()
+    by = {}
+    for r in rows:
+        by.setdefault(r["c"].strip(), []).append(r)
+    items = []
+    for c, (n, g) in names.items():
+        w = by.get(c)
+        if w:
+            items.append({"name": n, "group": g, "d": [r["d"][:10] for r in w], "net": [int(num(r["l"]) - num(r["s"])) for r in w],
+                          "long": int(num(w[-1]["l"])), "short": int(num(w[-1]["s"])), "oi": int(num(w[-1]["oi"]))})
+    assert len(items) > 20, f"only {len(items)} markets"
+    save("cot.json", items)
+    return f"{len(items)} markets to {max(i['d'][-1] for i in items)}"
+
+
 # ---------- Country headlines (GDELT) ----------
 # GDELT's search service refuses most requests, so this reads its bulk files instead:
 # one every 15 minutes, listing every article it indexed, with page titles.
@@ -709,11 +796,11 @@ def headlines():
 JOBS = [  # name, function, hours between refreshes
     ("yields", yields, 2), ("fred", fred, 2), ("fx", fx, 2), ("news", news, 0),
     ("commodities", commodities, 20), ("countries", countries, 24 * 6), ("companies", companies, 20),
-    ("headlines", headlines, 0),
+    ("headlines", headlines, 0), ("money", money, 2), ("auctions", auctions, 2), ("cot", cot, 11),
 ]
 
 
-LOGIC = {"companies": 5}  # raise a number after changing how a source is read, to refresh it on the next run
+LOGIC = {"companies": 5, "fred": 2}  # raise a number after changing how a source is read, to refresh it on the next run
 
 
 def main():

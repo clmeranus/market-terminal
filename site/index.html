@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://finnhub.io; frame-src https://www.tradingview-widget.com https://s.tradingview.com https://www.tradingview.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0f3d4c">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Terminal">
 <title>Market Terminal</title>
@@ -14,28 +14,37 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..700&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
-  <div class="bar">
-    <a class="brand" href="#/">Market Terminal</a>
-    <a class="gear" href="#/settings" aria-label="Settings and data status">Settings</a>
+  <div class="status">
+    <span class="brand">MARKET TERMINAL</span>
+    <span class="lay" role="group" aria-label="Number of panels"><button data-lay="1">1 panel</button><button data-lay="2">2</button><button data-lay="4">4</button></span>
+    <span id="clock"></span>
   </div>
   <div class="find">
-    <input id="q" type="search" placeholder="Company, ticker, country or commodity" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search" aria-controls="hits">
+    <input id="q" type="search" placeholder="Ticker, country or function" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Command line" aria-controls="hits">
+    <button id="go">GO</button>
     <div id="hits" hidden></div>
   </div>
 </header>
-<main id="main" tabindex="-1"><p class="note">Loading…</p></main>
-<nav aria-label="Main">
-  <a href="#/" data-tab="markets">Markets</a>
-  <a href="#/companies" data-tab="companies">Companies</a>
-  <a href="#/countries" data-tab="countries">Countries</a>
-  <a href="#/watchlist" data-tab="watchlist">Watchlist</a>
+<nav aria-label="Main functions">
+  <a class="g" href="#/HELP">HELP</a>
+  <a class="r" href="#/MAIN">MONITOR</a>
+  <a href="#/EQS" data-g="Companies">EQUITY</a>
+  <a href="#/GC" data-g="Rates">GOVT</a>
+  <a href="#/WCRS">CRNCY</a>
+  <a href="#/GLCO">CMDTY</a>
+  <a href="#/ECTR" data-g="Economies">ECON</a>
+  <a href="#/TOP">NEWS</a>
+  <a href="#/W">WATCHLIST</a>
+  <a href="#/SET">SETTINGS</a>
 </nav>
+<main id="desk"></main>
+<div id="say" role="status" hidden></div>
 <noscript>This app needs JavaScript.</noscript>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
