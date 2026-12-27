@@ -93,10 +93,10 @@ let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) {
 // ---------- live sources ----------
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 function tv(kind, cfg, h, title) { // TradingView's free embeds run in their own frame, away from this page's storage
-  const c = { colorTheme: dark() ? 'dark' : 'light', isTransparent: false, width: '100%', height: h, ...cfg };
+  const c = { colorTheme: dark() ? 'dark' : 'light', isTransparent: false, width: '100%', height: '100%', ...cfg, utm_source: location.hostname, utm_medium: 'widget', utm_campaign: kind, 'page-uri': location.host + location.pathname }; // no prices load without page-uri
   return `<iframe title="${esc(title)}" loading="lazy" height="${h}" allowfullscreen src="https://www.tradingview-widget.com/embed-widget/${kind}/?locale=en#${encodeURIComponent(JSON.stringify(c))}"></iframe>`;
 }
-const priceChart = (sym, name) => tv('symbol-overview', { symbols: [[name, `${sym}|1D`]], chartOnly: false, scalePosition: 'right', scaleMode: 'Normal', chartType: 'area', lineWidth: 2, dateRanges: ['1d|1', '1m|30', '3m|60', '12m|1D', '60m|1W', 'all|1M'] }, 380, `${name} price chart`);
+const priceChart = (sym, name) => tv('symbol-overview', { symbols: [[name, `${sym}|1D`]], chartOnly: false, chartType: 'area', dateRanges: ['12m|1D', '1d|1', '1m|30', '3m|60', '60m|1W', 'all|1M'] }, 380, `${name} price chart`);
 const key = () => store.get('finnhub', '');
 const mem = {}, stamps = [];
 async function live(path, params = {}, ttl = 60) {
@@ -190,7 +190,7 @@ const GROUPS = [['Energy', /crude|coal|gas/i], ['Metals', /alum|iron|copper|lead
 const unitName = u => u.replace('mmbtu', 'million BTU').replace('/mt', '/tonne').replace('/bbl', '/barrel').replace('/dmtu', '/dry tonne unit').replace('troy oz', 'troy ounce');
 async function pCommodities(alive, pick) {
   const [c, f] = await Promise.allSettled([data('commodities'), data('fred')]); if (!alive()) return;
-  let h = `<section class="full"><h1>Commodities</h1><p class="sub">Live contract prices from TradingView</p>${chips('lv', LIVE, 'OANDA:XAUUSD')}<div id="lvb"></div></section>`;
+  let h = `<section class="full"><h1>Commodities</h1><p class="sub">Contract prices from TradingView, updated while markets are open. They track the main futures closely but aren’t exchange prices.</p>${chips('lv', LIVE, 'OANDA:XAUUSD')}<div id="lvb"></div></section>`;
   h += sec('Funds that track commodities', '<div id="cm"><p class="note">Loading…</p></div>', 'Near-live prices. A fund’s price is not the commodity’s price, but its daily move is close.');
   if (f.value) { const e = Object.entries(f.value).filter(([, s]) => s.group === 'commodity'); h += sec('Daily energy prices', chips('en', e.map(([k, s]) => [k, s.name]), 'DCOILWTICO') + '<div id="enb"></div><p class="src">US Energy Information Administration, via FRED. Runs a few days behind.</p>'); }
   if (c.value) h += `<section class="full" id="mon"><h2>Monthly prices back to 2000</h2><p class="sub">Tap a commodity to chart it. World Bank averages to ${fdate(c.value.dates.at(-1))}.</p>${chips('gr', GROUPS.map(([g]) => [g, g]), 'Energy')}<div id="one"></div><div id="tb"></div></section>`;
