@@ -295,7 +295,8 @@ FLOW = {
                "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"],
 }
 REV = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
-       "SalesRevenueGoodsNet", "RegulatedAndUnregulatedOperatingRevenue"]
+       "SalesRevenueGoodsNet", "RegulatedAndUnregulatedOperatingRevenue",
+       "RevenueFromContractWithCustomerIncludingAssessedTax", "OperatingLeaseLeaseIncome"]
 STOCK = {
     "assets": ["Assets"], "liab": ["Liabilities"],
     "equity": ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
@@ -310,6 +311,29 @@ FORMS = ("10-K", "10-Q", "10-KT", "20-F", "40-F")
 
 def day(s):
     return dt.date.fromisoformat(s)
+
+
+# Companies that moved to a new SEC number: {new: old}. The old filings hold the history.
+PREDECESSOR = {"0002115436": "0000034088"}  # Exxon Mobil
+
+
+def add_history(facts, old):
+    new = facts.setdefault("facts", {}).setdefault("us-gaap", {})
+    for tag, t in old.get("facts", {}).get("us-gaap", {}).items():
+        units = new.setdefault(tag, {}).setdefault("units", {})
+        for u, rows in (t.get("units") or {}).items():
+            units[u] = rows + units.get(u, [])
+
+
+def fiscal_ends(gaap):
+    """Year-ends named in annual reports. Some companies (Amazon) also report rolling
+    12-month figures in quarterly reports, which must not be taken for fiscal years."""
+    ends = set()
+    for tag in ("NetIncomeLoss", "ProfitLoss", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"):
+        for r in (gaap.get(tag, {}).get("units") or {}).get("USD", []):
+            if r.get("start") and r.get("form", "")[:4] in ("10-K", "20-F", "40-F") and 350 <= (day(r["end"]) - day(r["start"])).days <= 380:
+                ends.add(r["end"])
+    return ends
 
 
 def spans(gaap, tag):
@@ -335,16 +359,25 @@ def merge(maps):
     return out
 
 
+def both(gaap, a, b):
+    """a + b for every period in which the company reported both."""
+    x, y = spans(gaap, a), spans(gaap, b)
+    return {k: x[k] + y[k] for k in x if k in y}
+
+
 def revenue(gaap):
-    net = spans(gaap, "RevenuesNetOfInterestExpense")
-    maps = [spans(gaap, t) for t in REV]
     out = {}
-    for m in maps:
+    # The total is the largest of these: some companies tag only part of their revenue with one of them.
+    # Banks report net interest income plus noninterest income. Landlords report lease income.
+    for m in [*(spans(gaap, t) for t in REV), both(gaap, "InterestIncomeExpenseNet", "NoninterestIncome")]:
         for k, v in m.items():
             out[k] = max(out.get(k, v), v)
-    for k, v in spans(gaap, "RevenueFromContractWithCustomerIncludingAssessedTax").items():
-        out.setdefault(k, v)
-    out.update(net)
+    out.update(spans(gaap, "RevenuesNetOfInterestExpense"))
+    # no total tagged: rebuild it from two lines that must add up to it
+    for m in (both(gaap, "GrossProfit", "CostOfRevenue"), both(gaap, "GrossProfit", "CostOfGoodsAndServicesSold"),
+              both(gaap, "OperatingIncomeLoss", "CostsAndExpenses")):
+        for k, v in m.items():
+            out.setdefault(k, v)
     return out
 
 
@@ -392,7 +425,7 @@ def build_company(row, facts, subs):
             flow["gp"].setdefault(k, flow["rev"][k] - v)
     ann = {k: {p[1]: v for p, v in m.items() if 350 <= days(p) <= 380} for k, m in flow.items()}
     ends = []
-    for e in sorted(set(ann["ni"]) | set(ann["rev"])):
+    for e in sorted((set(ann["ni"]) | set(ann["rev"])) & fiscal_ends(gaap)):
         if ends and near(ends[-1], e, 300):
             # overlapping year-ends (a change of fiscal year): keep the later one
             ends[-1] = e
@@ -480,6 +513,9 @@ def companies():
             if not hit:
                 SEC.wait()
                 facts = get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{row['cik']}.json", tries=2).json()
+                if row["cik"] in PREDECESSOR:
+                    SEC.wait()
+                    add_history(facts, get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{PREDECESSOR[row['cik']]}.json", tries=2).json())
                 SEC.wait()
                 subs = get(f"https://data.sec.gov/submissions/CIK{row['cik']}.json", tries=2).json()
                 base = {k: v for k, v in build_company(row, facts, subs).items() if k not in row}
@@ -495,7 +531,7 @@ def companies():
             if len(y) > 1 and y[-1]["rev"] and y[-2]["rev"] and y[-2]["rev"] > 0:
                 g = round((y[-1]["rev"] / y[-2]["rev"] - 1) * 100, 1)
             done.append({"t": row["t"], "n": row["name"], "s": row["sector"], "i": hit["industry"], "sp": row["sp"],
-                         "rev": rev, "ni": ni, "g": g, "nm": round(ni / rev * 100, 1) if rev and ni is not None else None,
+                         "rev": rev, "ni": ni, "g": g, "nm": round(ni / rev * 100, 1) if rev and rev > 0 and ni is not None and t["rev"][0] == t["ni"][0] else None,
                          "end": (t["rev"] or t["ni"] or [None])[0]})
         except Exception as e:
             bad.append(f"{row['t']} ({type(e).__name__}: {str(e)[:300]})")
@@ -553,39 +589,18 @@ def news():
     return f"{len(items)} items" + (f"; missing: {', '.join(bad)}" if bad else "")
 
 
-def diag():
-    out = {}
-    rows = {r["t"]: r["cik"] for r in sp500()}
-    ciks = {t: rows[t] for t in "AMZN APA LHX VMRK HBAN MTB TFC SYF CPT FIX DUK PLD C FERG BNY CLX DLR HONA VYLR".split()}
-    ciks.update(XOMOLD="0000034088", AMZNOLD="0001018724")
-    for t, cik in ciks.items():
-        SEC.wait()
-        try:
-            f = get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", tries=2).json()
-        except Exception as e:
-            out[t] = str(e)[:100]
-            continue
-        g = f["facts"].get("us-gaap", {})
-        o = {"cik": cik, "name": f.get("entityName"), "tax": {k: len(v) for k, v in f["facts"].items()}}
-        for tag in g:
-            if re.search(r"Revenue|InterestIncomeExpenseNet$|^NoninterestIncome$|^NetIncomeLoss$|InterestExpense", tag) and not re.search("Tax(es)?$|Deferred|Remaining|Pro ?Forma|Percent|Cost", tag):
-                m = spans(g, tag)
-                k = sorted((k for k in m if k[0] and k[1] >= "2025-06"), key=lambda k: k[1])[-5:]
-                if k:
-                    o[tag] = [[*x, m[x]] for x in k]
-        out[t] = o
-    save("diag.json", out)
-    return "ok"
-
-
-JOBS = [("diag", diag, 0),  # name, function, hours between refreshes
+JOBS = [  # name, function, hours between refreshes
     ("yields", yields, 2), ("fred", fred, 2), ("fx", fx, 2), ("news", news, 0),
     ("commodities", commodities, 20), ("countries", countries, 24 * 6), ("companies", companies, 20),
 ]
 
 
+LOGIC = {"companies": 2}  # raise a number after changing how a source is read, to refresh it on the next run
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "diag.json").unlink(missing_ok=True)
     p = OUT / "status.json"
     status = json.loads(p.read_text()) if p.exists() else {"jobs": {}}
     only = set(sys.argv[1:])
@@ -593,13 +608,14 @@ def main():
         s = status["jobs"].setdefault(name, {})
         if only and name not in only:
             continue
-        if not FORCE and not only and s.get("ok") and s.get("updated"):
+        changed = s.get("logic", 1) != LOGIC.get(name, 1)
+        if not FORCE and not only and not changed and s.get("ok") and s.get("updated"):
             age = (NOW - dt.datetime.fromisoformat(s["updated"])).total_seconds() / 3600
             if age < every:
                 continue
         t = time.time()
         try:
-            s.update(ok=True, note=fn(), updated=NOW.isoformat(timespec="seconds"))
+            s.update(ok=True, note=fn(), updated=NOW.isoformat(timespec="seconds"), logic=LOGIC.get(name, 1))
         except Exception as e:
             traceback.print_exc()
             s.update(ok=False, note=str(e)[:600])
