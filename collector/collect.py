@@ -553,7 +553,32 @@ def news():
     return f"{len(items)} items" + (f"; missing: {', '.join(bad)}" if bad else "")
 
 
-JOBS = [  # name, function, hours between refreshes
+def diag():
+    out = {}
+    rows = {r["t"]: r["cik"] for r in sp500()}
+    ciks = {t: rows[t] for t in "AMZN APA LHX VMRK HBAN MTB TFC SYF CPT FIX DUK PLD C FERG BNY CLX DLR HONA VYLR".split()}
+    ciks.update(XOMOLD="0000034088", AMZNOLD="0001018724")
+    for t, cik in ciks.items():
+        SEC.wait()
+        try:
+            f = get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", tries=2).json()
+        except Exception as e:
+            out[t] = str(e)[:100]
+            continue
+        g = f["facts"].get("us-gaap", {})
+        o = {"cik": cik, "name": f.get("entityName"), "tax": {k: len(v) for k, v in f["facts"].items()}}
+        for tag in g:
+            if re.search(r"Revenue|InterestIncomeExpenseNet$|^NoninterestIncome$|^NetIncomeLoss$|InterestExpense", tag) and not re.search("Tax(es)?$|Deferred|Remaining|Pro ?Forma|Percent|Cost", tag):
+                m = spans(g, tag)
+                k = sorted((k for k in m if k[0] and k[1] >= "2025-06"), key=lambda k: k[1])[-5:]
+                if k:
+                    o[tag] = [[*x, m[x]] for x in k]
+        out[t] = o
+    save("diag.json", out)
+    return "ok"
+
+
+JOBS = [("diag", diag, 0),  # name, function, hours between refreshes
     ("yields", yields, 2), ("fred", fred, 2), ("fx", fx, 2), ("news", news, 0),
     ("commodities", commodities, 20), ("countries", countries, 24 * 6), ("companies", companies, 20),
 ]
