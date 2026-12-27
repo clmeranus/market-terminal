@@ -8,13 +8,17 @@ jobs:
       - name: header preflight allowed
         continue-on-error: false
         if: always()
-        run: curl -s -m 20 -D - -o /dev/null -X OPTIONS -H 'Origin: https://clmeranus.github.io' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: x-finnhub-token' 'https://finnhub.io/api/v1/quote?symbol=AAPL' | tee h; grep -i '^access-control-allow-headers:.*\(x-finnhub-token\|\*\)' h
+        run: |
+          curl -s -m 20 -D - -o /dev/null -X OPTIONS -H 'Origin: https://clmeranus.github.io' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: x-finnhub-token' 'https://finnhub.io/api/v1/quote?symbol=AAPL' | tee h; grep -i '^access-control-allow-headers:.*\(x-finnhub-token\|\*\)' h
       - name: preflight has allow-origin
         if: always()
-        run: grep -i '^access-control-allow-origin' h
+        run: |
+          grep -i '^access-control-allow-origin' h
       - name: plain GET has allow-origin
         if: always()
-        run: curl -s -m 20 -D - -o /dev/null -H 'Origin: https://clmeranus.github.io' 'https://finnhub.io/api/v1/quote?symbol=AAPL' | tee g; grep -i '^access-control-allow-origin' g
+        run: |
+          curl -s -m 20 -D - -o /dev/null -H 'Origin: https://clmeranus.github.io' 'https://finnhub.io/api/v1/quote?symbol=AAPL' | tee g; grep -i '^access-control-allow-origin' g
       - name: plain GET without key is 401
         if: always()
-        run: head -1 g | grep 401
+        run: |
+          head -1 g | grep 401
