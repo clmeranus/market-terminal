@@ -106,7 +106,8 @@ async function live(path, params = {}, ttl = 60) {
   while (stamps.length && Date.now() - stamps[0] > 60000) stamps.shift();
   if (stamps.length >= 55) await new Promise(r => setTimeout(r, 60500 - (Date.now() - stamps[0])));
   stamps.push(Date.now());
-  const r = await fetch(`https://finnhub.io/api/v1/${id}`, { headers: { 'X-Finnhub-Token': key() } });
+  // Finnhub's browser rules refuse its key header, so the key goes in the address, sent over HTTPS to Finnhub only
+  const r = await fetch(`https://finnhub.io/api/v1/${id}${id.endsWith('?') ? '' : '&'}token=${encodeURIComponent(key())}`, { referrerPolicy: 'no-referrer', cache: 'no-store' });
   if (r.status === 401) throw Error('badkey');
   if (r.status === 429) throw Error('busy');
   if (!r.ok) throw Error(`HTTP ${r.status}`);

@@ -15,6 +15,8 @@ Rules
 - The site and repository are public. Never commit keys or emails. The Finnhub key lives only in the
   viewer's browser. `SEC_CONTACT_EMAIL` is a repository secret the SEC requires for automated access.
 - Don't republish Finnhub or TradingView data: Finnhub is called from the browser, TradingView is embedded.
+- Finnhub refuses its `X-Finnhub-Token` header from browsers (CORS), so send the key as `token=`.
+- After changing `app.js` or `style.css`, raise the `?v=` number in `index.html` so phones reload it.
 - Keep SEC requests under 10 a second (currently 6).
 - Third-party pages go in iframes, never as scripts, so they can't read the saved key.
 
